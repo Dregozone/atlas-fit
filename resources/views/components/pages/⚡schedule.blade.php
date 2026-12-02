@@ -4,6 +4,7 @@ use App\Models\Rotation;
 use App\Models\UserDay;
 use App\Models\Workout;
 use App\Models\WorkoutSession;
+use App\Services\TrainingMaxes;
 use App\Services\UserSchedule;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -26,6 +27,12 @@ new #[Title('Schedule')] class extends Component {
     public function schedule(): UserSchedule
     {
         return new UserSchedule(auth()->user());
+    }
+
+    #[Computed]
+    public function trainingMaxes(): TrainingMaxes
+    {
+        return new TrainingMaxes(auth()->user());
     }
 
     #[Computed]
@@ -130,6 +137,7 @@ new #[Title('Schedule')] class extends Component {
 <div class="af-stagger flex flex-col gap-6">
     @php
         $currentRotationWeek = ((int) now()->format('W') % 3) + 1;
+        $currentRotation = $this->rotations->firstWhere('week', $currentRotationWeek);
         $todayName = now()->format('l');
         $rotationStyles = [
             1 => 'from-rose-600 to-orange-600',
@@ -264,7 +272,16 @@ new #[Title('Schedule')] class extends Component {
                                             <li wire:key="exercise-{{ $sessionKey }}-{{ $ex->id }}" class="flex items-center gap-3 px-3 py-2 text-sm">
                                                 <span class="w-5 text-center text-xs font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">{{ $ex->exercise_no }}</span>
                                                 <span class="flex-1 {{ $isIncluded ? '' : 'text-zinc-400 line-through dark:text-zinc-500' }}">{{ $ex->equipment }}</span>
-                                                <span class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $ex->weight_1rm ? $ex->weight_1rm . '% 1RM' : '—' }}</span>
+                                                @php
+                                                    $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $currentRotation);
+                                                @endphp
+                                                @if($targetWeight !== null)
+                                                    <span class="text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" title="This week's target: {{ $currentRotation->weight_percent }}% of your 1RM">{{ \App\Services\OneRepMax::formatLbs($targetWeight) }} lbs</span>
+                                                @elseif($currentRotation && $this->trainingMaxes->isLoaded($ex))
+                                                    <span class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $currentRotation->weight_percent }}% 1RM · <flux:link :href="route('settings.training-maxes')" wire:navigate class="text-xs">Set your max</flux:link></span>
+                                                @else
+                                                    <span class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">—</span>
+                                                @endif
                                                 @if($isEditing)
                                                     <flux:switch :checked="$isIncluded" wire:click="toggleExercise({{ $ex->id }})" :aria-label="'Include '.$ex->equipment" />
                                                 @endif

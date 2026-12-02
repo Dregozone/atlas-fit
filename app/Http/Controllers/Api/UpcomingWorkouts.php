@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Rotation;
 use App\Models\User;
 use App\Models\Workout;
+use App\Services\TrainingMaxes;
 use App\Services\UserSchedule;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -54,7 +55,7 @@ class UpcomingWorkouts extends Controller
             ], 200)->header('Cache-Control', 'no-store');
         }
 
-        $upcomingWorkouts = $this->workoutsFor($schedule, $dayName);
+        $upcomingWorkouts = $this->withTargetWeights($this->workoutsFor($schedule, $dayName), $user, $rotation);
 
         return response()->json([
             'rotation' => $rotation,
@@ -82,16 +83,32 @@ class UpcomingWorkouts extends Controller
             }
 
             $nextRotationWeek = ((int) $nextDate->format('W') % 3) + 1;
+            $nextRotation = Rotation::where('week', $nextRotationWeek)->first();
 
             return [
                 'date' => $nextDate->format('Y-m-d'),
                 'day' => $nextDate->format('l'),
-                'rotation' => Rotation::where('week', $nextRotationWeek)->first(),
-                'upcomingWorkouts' => $this->workoutsFor($schedule, $nextDate->format('l')),
+                'rotation' => $nextRotation,
+                'upcomingWorkouts' => $this->withTargetWeights($this->workoutsFor($schedule, $nextDate->format('l')), $schedule->user, $nextRotation),
             ];
         }
 
         return null;
+    }
+
+    /**
+     * Adds each exercise's target weight for the user (null when they have no max or it isn't loaded).
+     *
+     * @param  Collection<int, Workout>  $workouts
+     * @return Collection<int, Workout>
+     */
+    private function withTargetWeights(Collection $workouts, User $user, ?Rotation $rotation): Collection
+    {
+        $trainingMaxes = new TrainingMaxes($user);
+
+        return $workouts->each(
+            fn (Workout $workout) => $workout->setAttribute('target_weight_lbs', $trainingMaxes->targetWeightFor($workout, $rotation))
+        );
     }
 
     /**
