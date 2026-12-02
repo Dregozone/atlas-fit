@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Services\WeightUnit;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -15,7 +16,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'is_admin'])]
+#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'weight_unit', 'is_admin'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -34,6 +35,14 @@ class User extends Authenticatable
             'last_active_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    /**
+     * The unit the user sees and enters weights in (weights are stored in lbs).
+     */
+    public function weightUnit(): WeightUnit
+    {
+        return WeightUnit::for($this);
     }
 
     /**

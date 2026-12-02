@@ -47,9 +47,14 @@
                 <flux:error name="fitnessGoal" />
             </flux:field>
 
+            <flux:radio.group wire:model.live="weightUnit" :label="__('Weight unit')" variant="segmented">
+                <flux:radio value="lbs" label="lbs" />
+                <flux:radio value="kg" label="kg" />
+            </flux:radio.group>
+
             <flux:field>
-                <flux:label>Body Weight (lbs)</flux:label>
-                <flux:input wire:model="bodyWeightLbs" type="number" min="50" max="1000" step="0.1" placeholder="e.g. 185" />
+                <flux:label>Body Weight ({{ $weightUnit === 'kg' ? 'kg' : 'lbs' }})</flux:label>
+                <flux:input wire:model="bodyWeightLbs" type="number" step="0.1" :placeholder="$weightUnit === 'kg' ? 'e.g. 84' : 'e.g. 185'" />
                 <flux:description>Used with your fitness goal to calculate protein, carb, and fat targets.</flux:description>
                 <flux:error name="bodyWeightLbs" />
             </flux:field>

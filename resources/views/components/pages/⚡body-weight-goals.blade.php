@@ -1,19 +1,24 @@
 <?php
 
 use App\Models\BodyWeightGoal;
+use App\Services\WeightUnit;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 new #[Title('Body Weight Goals')] class extends Component {
 
-    #[Validate('required|numeric|min:50|max:1000')]
+    /** Lightest and heaviest goal weights accepted, in lbs. */
+    public const MIN_WEIGHT_LBS = 50;
+
+    public const MAX_WEIGHT_LBS = 1000;
+
+    /** Goal weights are in the user's chosen unit (lbs unless they chose kg) and stored in lbs. */
     public float $startWeight = 0;
 
-    #[Validate('required|numeric|min:50|max:1000')]
     public float $endGoalWeight = 0;
 
-    #[Validate('required|numeric|min:50|max:1000')]
     public float $milestoneGoalWeight = 0;
 
     #[Validate('required|date|after:today')]
@@ -28,13 +33,34 @@ new #[Title('Body Weight Goals')] class extends Component {
 
         if ($goal) {
             $this->isEdit = true;
-            $this->startWeight = $goal->start_weight;
-            $this->endGoalWeight = $goal->end_goal_weight;
-            $this->milestoneGoalWeight = $goal->milestone_goal_weight;
+            $this->startWeight = $this->unit->fromLbs($goal->start_weight);
+            $this->endGoalWeight = $this->unit->fromLbs($goal->end_goal_weight);
+            $this->milestoneGoalWeight = $this->unit->fromLbs($goal->milestone_goal_weight);
             $this->milestoneDate = $goal->milestone_date;
         } else {
             $this->milestoneDate = now()->addMonths(3)->format('Y-m-d');
         }
+    }
+
+    #[Computed]
+    public function unit(): WeightUnit
+    {
+        return auth()->user()->weightUnit();
+    }
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    protected function rules(): array
+    {
+        $weightRule = ['required', 'numeric', 'min:'.$this->unit->fromLbs(self::MIN_WEIGHT_LBS), 'max:'.$this->unit->fromLbs(self::MAX_WEIGHT_LBS)];
+
+        return [
+            'startWeight' => $weightRule,
+            'endGoalWeight' => $weightRule,
+            'milestoneGoalWeight' => $weightRule,
+            'milestoneDate' => ['required', 'date', 'after:today'],
+        ];
     }
 
     public function saveGoals(): void
@@ -44,9 +70,9 @@ new #[Title('Body Weight Goals')] class extends Component {
         BodyWeightGoal::updateOrCreate(
             ['user_id' => auth()->id()],
             [
-                'start_weight' => $this->startWeight,
-                'end_goal_weight' => $this->endGoalWeight,
-                'milestone_goal_weight' => $this->milestoneGoalWeight,
+                'start_weight' => $this->unit->toLbs($this->startWeight),
+                'end_goal_weight' => $this->unit->toLbs($this->endGoalWeight),
+                'milestone_goal_weight' => $this->unit->toLbs($this->milestoneGoalWeight),
                 'milestone_date' => $this->milestoneDate,
             ]
         );
@@ -80,23 +106,23 @@ new #[Title('Body Weight Goals')] class extends Component {
             <form wire:submit="saveGoals" class="space-y-6">
                 <div class="grid gap-5 sm:grid-cols-2">
                     <flux:field>
-                        <flux:label>Start Weight (lbs)</flux:label>
-                        <flux:description>Your current / starting weight in pounds.</flux:description>
-                        <flux:input wire:model="startWeight" type="number" min="50" max="1000" step="0.1" inputmode="decimal" />
+                        <flux:label>Start Weight ({{ $this->unit->label() }})</flux:label>
+                        <flux:description>Your current / starting weight in {{ $this->unit->isKg() ? 'kilograms' : 'pounds' }}.</flux:description>
+                        <flux:input wire:model="startWeight" type="number" step="0.1" inputmode="decimal" />
                         <flux:error name="startWeight" />
                     </flux:field>
 
                     <flux:field>
-                        <flux:label>End Goal Weight (lbs)</flux:label>
+                        <flux:label>End Goal Weight ({{ $this->unit->label() }})</flux:label>
                         <flux:description>Your long-term target weight.</flux:description>
-                        <flux:input wire:model="endGoalWeight" type="number" min="50" max="1000" step="0.1" inputmode="decimal" />
+                        <flux:input wire:model="endGoalWeight" type="number" step="0.1" inputmode="decimal" />
                         <flux:error name="endGoalWeight" />
                     </flux:field>
 
                     <flux:field>
-                        <flux:label>Milestone Target Weight (lbs)</flux:label>
+                        <flux:label>Milestone Target Weight ({{ $this->unit->label() }})</flux:label>
                         <flux:description>An intermediate milestone to hit by the date below.</flux:description>
-                        <flux:input wire:model="milestoneGoalWeight" type="number" min="50" max="1000" step="0.1" inputmode="decimal" />
+                        <flux:input wire:model="milestoneGoalWeight" type="number" step="0.1" inputmode="decimal" />
                         <flux:error name="milestoneGoalWeight" />
                     </flux:field>
 
