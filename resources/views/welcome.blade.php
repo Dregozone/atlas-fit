@@ -4,13 +4,13 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="description" content="Atlas Fit – Your intelligent health, fitness and nutrition companion. Track workouts, monitor nutrition and crush your goals.">
-        <meta name="theme-color" content="#0a0a0a">
 
         <title>{{ config('app.name', 'Atlas Fit') }} – Transform Your Body, Elevate Your Life</title>
 
         <link rel="icon" href="/favicon.ico" sizes="any">
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        @include('partials.pwa')
 
         <!-- Fonts -->
         <link rel="preconnect" href="https://fonts.bunny.net">
