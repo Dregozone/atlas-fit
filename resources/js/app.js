@@ -80,3 +80,67 @@ window.addEventListener('celebrate', (event) => {
 
     confetti({ particleCount: detail.big ? 160 : 90 });
 });
+
+/**
+ * Installable app (PWA): register the service worker, offer an "Install app"
+ * menu item where the browser supports it, and show a banner while offline.
+ */
+if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+}
+
+let deferredInstallPrompt = null;
+
+function setInstallButtonsVisible(visible) {
+    document.querySelectorAll('[data-install-app]').forEach((element) => {
+        element.hidden = !visible;
+    });
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    setInstallButtonsVisible(true);
+});
+
+window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    setInstallButtonsVisible(false);
+});
+
+document.addEventListener('livewire:navigated', () => setInstallButtonsVisible(deferredInstallPrompt !== null));
+
+document.addEventListener('click', async (event) => {
+    if (!event.target.closest('[data-install-app]') || !deferredInstallPrompt) {
+        return;
+    }
+
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    setInstallButtonsVisible(false);
+});
+
+function updateOfflineBanner() {
+    let banner = document.getElementById('offline-banner');
+
+    if (navigator.onLine) {
+        banner?.remove();
+
+        return;
+    }
+
+    if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'offline-banner';
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9998;max-width:calc(100% - 32px);padding:10px 16px;border-radius:12px;background:#18181b;color:#fafafa;border:1px solid rgba(255,255,255,0.15);font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,0.4)';
+        banner.textContent = 'You’re offline — your last screen is still here; reconnect to save.';
+        document.body.appendChild(banner);
+    }
+}
+
+window.addEventListener('online', updateOfflineBanner);
+window.addEventListener('offline', updateOfflineBanner);
