@@ -6,6 +6,7 @@ Route::view('/', 'welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('dashboard', 'pages.dashboard')->name('dashboard');
+    Route::livewire('onboarding', 'pages.onboarding')->name('onboarding');
     Route::livewire('schedule', 'pages.schedule')->name('schedule');
     Route::livewire('workouts', 'pages.workouts')->name('workouts');
     Route::livewire('nutrition', 'pages.nutrition')->name('nutrition');
