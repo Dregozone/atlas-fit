@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'is_admin'])]
+#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'onboarded_at', 'is_admin'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -32,8 +32,17 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'last_active_at' => 'datetime',
+            'onboarded_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    /**
+     * Whether the user has finished (or skipped) the onboarding wizard.
+     */
+    public function hasOnboarded(): bool
+    {
+        return $this->onboarded_at !== null;
     }
 
     /**

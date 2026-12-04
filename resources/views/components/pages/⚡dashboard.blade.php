@@ -17,6 +17,23 @@ new #[Title('Dashboard')] class extends Component {
 
     public bool $showAchievementsModal = false;
 
+    /** True on the first visit after finishing onboarding, to welcome the user. */
+    public bool $justOnboarded = false;
+
+    public function mount(): void
+    {
+        if (! auth()->user()->hasOnboarded()) {
+            $this->redirectRoute('onboarding', navigate: true);
+
+            return;
+        }
+
+        if (session('onboarded')) {
+            $this->justOnboarded = true;
+            $this->dispatch('celebrate', message: 'You\'re all set — welcome to Atlas Fit!', big: true);
+        }
+    }
+
     #[Computed]
     public function todaySchedule(): array
     {
@@ -177,6 +194,24 @@ new #[Title('Dashboard')] class extends Component {
     $caloriePercent = $goals['calories'] ? ($used->calories / $goals['calories']) * 100 : 0;
     $caloriesLeft = $goals['calories'] ? round($goals['calories'] - $used->calories) : null;
 @endphp
+
+    @if($justOnboarded)
+        <flux:callout icon="sparkles" color="emerald" data-test="welcome-callout">
+            <flux:callout.heading>Welcome aboard, {{ $firstName }}!</flux:callout.heading>
+            <flux:callout.text>
+                @if($today['is_rest_day'])
+                    Today's a rest day in your plan, so log your first workout whenever you're ready.
+                @else
+                    Your plan is ready. Start today's session and log your first set.
+                @endif
+            </flux:callout.text>
+            <x-slot name="actions">
+                <flux:button :href="route('workouts')" wire:navigate variant="primary" size="sm" icon="bolt">
+                    {{ $today['is_rest_day'] ? 'Log your first workout' : "Start today's session" }}
+                </flux:button>
+            </x-slot>
+        </flux:callout>
+    @endif
 
     {{-- Hero --}}
     <section class="relative overflow-hidden rounded-3xl bg-zinc-900 p-6 text-white shadow-xl shadow-emerald-900/10 sm:p-8 dark:bg-white/5 dark:ring-1 dark:ring-white/10" aria-labelledby="dashboard-greeting">
