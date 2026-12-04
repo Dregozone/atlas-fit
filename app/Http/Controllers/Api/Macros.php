@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Consumed;
 use App\Models\User;
-use App\Services\MacroCalculator;
-use Carbon\Carbon;
+use App\Services\DailyIntake;
+use App\Services\MacroTargets;
+use App\Services\UserClock;
+use Illuminate\Support\Arr;
 
 class Macros extends Controller
 {
@@ -35,42 +36,29 @@ class Macros extends Controller
             ], 401)->header('Cache-Control', 'no-store');
         }
 
-        // Find consumed today
-        $consumedToday = Consumed::query()
-            ->join('meal_items', 'consumeds.meal_item_id', '=', 'meal_items.id')
-            ->where('consumeds.user_id', $user->id)
-            ->whereDate('consumeds.created_at', Carbon::today())
-            ->selectRaw('
-                COALESCE(SUM(consumeds.quantity * meal_items.carbs), 0) AS carbs,
-                COALESCE(SUM(consumeds.quantity * meal_items.protein), 0) AS protein,
-                COALESCE(SUM(consumeds.quantity * meal_items.fat), 0) AS fat,
-                COALESCE(SUM(consumeds.quantity * meal_items.calories), 0) AS calories
-            ')
-            ->first()
+        // Find consumed on the user's current local day
+        $consumedToday = app(DailyIntake::class)
+            ->totalsFor($user, (new UserClock($user))->today())
             ->getAttributes();
 
         // Find daily goals
-        if (! $user->body_weight_lbs || ! $user->fitness_goal) {
+        $targets = app(MacroTargets::class)->for($user);
+
+        if (! $targets) {
             return response()->json([
                 'message' => 'User body weight and fitness goal are required to calculate macros',
             ], 400)->header('Cache-Control', 'no-store');
         }
 
-        $calc = new MacroCalculator;
-        $calc->setWeightLbs($user->body_weight_lbs);
-        $calc->setGoal($user->fitness_goal);
-        $calc->findMacros();
-
-        $macroGoals = [
-            'carbs' => round($calc->getCarbs()),
-            'protein' => round($calc->getProtein()),
-            'fat' => round($calc->getFat()),
-            'calories' => round($calc->getCalories()),
-        ];
+        $macroGoals = Arr::only($targets, ['carbs', 'protein', 'fat', 'calories']);
 
         return response()->json([
             'consumedToday' => $consumedToday,
             'macroGoals' => $macroGoals,
+            'basedOn' => [
+                'weight_lbs' => $targets['weight_lbs'],
+                'source' => $targets['weight_source'],
+            ],
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
