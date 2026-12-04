@@ -690,238 +690,264 @@ new #[Title('Weight Tracking')] class extends Component {
 };
 ?>
 
-<div class="af-stagger flex flex-col gap-6">
-    @php
-        $latestWeight = $this->recentWeights->first()?->weight_in_lbs;
-        $stats = $this->goalStats;
-        $journeyPercent = null;
+<div class="pb-24 sm:px-4 lg:px-8 lg:pt-8 lg:pb-8 2xl:pt-16">
+    <div class="af-stagger max-w-4xl 2xl:mx-auto 2xl:max-w-6xl">
+        @php
+            $latestEntry = $this->recentWeights->first();
+            $latestWeight = $latestEntry?->weight_in_lbs;
+            $stats = $this->goalStats;
+            $journeyPercent = null;
+            $milestonePercent = null;
 
-        if ($this->bodyWeightGoal && $latestWeight !== null && $stats['current_weight'] != $stats['end_goal']) {
-            $journeyPercent = max(0, min(100, (($stats['current_weight'] - $latestWeight) / ($stats['current_weight'] - $stats['end_goal'])) * 100));
-        }
-    @endphp
+            if ($this->bodyWeightGoal && $stats['current_weight'] != $stats['end_goal']) {
+                $goalDistance = $stats['current_weight'] - $stats['end_goal'];
+                $milestonePercent = max(0, min(100, (($stats['current_weight'] - $stats['target_weight']) / $goalDistance) * 100));
 
-    <x-ui.page-header icon="scale" eyebrow="Progress" title="Weight Tracking" subtitle="Log your weight and monitor progress towards your goals.">
-        <x-slot:actions>
-            <flux:button :href="route('weight.goals')" wire:navigate variant="ghost" icon="pencil-square">
+                if ($latestWeight !== null) {
+                    $journeyPercent = max(0, min(100, (($stats['current_weight'] - $latestWeight) / $goalDistance) * 100));
+                }
+            }
+        @endphp
+
+        {{-- Header --}}
+        <header class="flex items-start justify-between gap-4">
+            <div class="min-w-0">
+                <p class="text-xs font-medium uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Progress</p>
+                <h1 class="mt-2 text-2xl font-medium tracking-tight 2xl:text-3xl">Weight Tracking</h1>
+                <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Log your weight and monitor progress towards your goals.</p>
+            </div>
+            <flux:button :href="route('weight.goals')" wire:navigate variant="ghost" size="sm" class="shrink-0">
                 Edit Goals
             </flux:button>
-        </x-slot:actions>
-    </x-ui.page-header>
+        </header>
 
-    <div class="grid items-start gap-6 lg:grid-cols-3">
-
-        {{-- Log Weight Form --}}
-        <flux:card class="!rounded-2xl">
-            <flux:heading size="lg" level="2" class="mb-1">Log Today's Weight</flux:heading>
-            <flux:text class="mb-5">Weigh in at the same time each day for the most accurate trend.</flux:text>
-
-            @if($showSuccess)
-                <x-ui.success-banner class="mb-4" wire:key="weight-success-{{ $this->recentWeights->first()?->id }}">Weight recorded!</x-ui.success-banner>
-            @endif
-
-            <form wire:submit="logWeight" class="space-y-4">
-                <flux:field>
-                    <flux:label>Weight (lbs)</flux:label>
-                    <flux:input wire:model="weightInLbs" type="number" :min="$this::MIN_WEIGHT_LBS" :max="$this::MAX_WEIGHT_LBS" step="0.1" placeholder="e.g. 185.5" inputmode="decimal" class="[&_input]:!h-14 [&_input]:!text-2xl [&_input]:font-bold [&_input]:tabular-nums" />
-                    <flux:error name="weightInLbs" />
-                </flux:field>
-                <flux:button type="submit" variant="primary" icon="check" class="w-full">Record Weight</flux:button>
-            </form>
-
-            @if($latestWeight !== null)
-                <div class="mt-5 flex items-center justify-between rounded-xl bg-zinc-50 px-4 py-3 text-sm dark:bg-white/5">
-                    <span class="text-zinc-600 dark:text-zinc-400">Last weigh-in</span>
-                    <span class="font-semibold tabular-nums">{{ round($latestWeight, 1) }} lbs · {{ $this->recentWeights->first()->created_at->diffForHumans() }}</span>
-                </div>
-            @endif
-        </flux:card>
-
-        {{-- Goal journey --}}
-        <div class="flex flex-col gap-6 lg:col-span-2">
-            @if($this->bodyWeightGoal)
-                <flux:card class="!rounded-2xl">
-                    <div class="flex flex-col gap-6 sm:flex-row sm:items-center">
-                        <x-ui.ring :percent="$journeyPercent ?? 0" :size="128" :stroke="11" color="text-emerald-500" label="Progress towards end goal">
-                            <span class="text-2xl font-bold tabular-nums">{{ $journeyPercent !== null ? round($journeyPercent) . '%' : '—' }}</span>
-                            <span class="text-[11px] text-zinc-600 dark:text-zinc-400">to end goal</span>
-                        </x-ui.ring>
-                        <div class="min-w-0 flex-1">
-                            <flux:heading size="lg" level="2">Your journey</flux:heading>
-                            <flux:text class="mb-4">
-                                @if($journeyPercent !== null && $journeyPercent >= 100)
-                                    Goal smashed! Time to set a new one.
-                                @elseif($journeyPercent !== null && $journeyPercent >= 50)
-                                    Over halfway there — stay consistent.
-                                @else
-                                    Every weigh-in moves you closer.
-                                @endif
-                            </flux:text>
-                            <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                @foreach([
-                                    ['Start weight (lbs)', $stats['current_weight']],
-                                    ['Milestone target (lbs)', $stats['target_weight']],
-                                    ['End goal (lbs)', $stats['end_goal']],
-                                    ['Days to milestone', $stats['days_remaining']],
-                                ] as [$label, $value])
-                                    <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
-                                        <dd class="text-xl font-bold tabular-nums">{{ $value }}</dd>
-                                        <dt class="text-xs text-zinc-600 dark:text-zinc-400">{{ $label }}</dt>
-                                    </div>
-                                @endforeach
-                            </dl>
-                        </div>
-                    </div>
-                </flux:card>
-
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <x-ui.stat icon="flag" tone="sky"
-                        :value="($stats['required_loss_per_day'] > 0 ? $stats['required_loss_per_day'] : '—').' lbs/day'"
-                        :label="'Required loss rate from your latest weigh-in to hit milestone by '.\Illuminate\Support\Carbon::parse($stats['milestone_date'])->format('j M Y')" />
-                    <x-ui.stat icon="arrow-trending-down" :tone="$this->recentLossPerDay < 0 ? 'emerald' : 'amber'"
-                        :value="$this->recentLossPerDay.' lbs/entry'"
-                        label="Average recent change (last 10 entries)" />
-                </div>
-            @else
-                <x-ui.empty-state icon="flag" title="No goals set yet." description="Set your body weight goals to unlock journey tracking, milestones and countdowns.">
-                    <flux:button :href="route('weight.goals')" wire:navigate variant="primary" icon="flag" size="sm">Set your body weight goals</flux:button>
-                </x-ui.empty-state>
-            @endif
-        </div>
-    </div>
-
-    {{-- Trend chart: every available range is rendered up front and switched in the browser --}}
-    <flux:card class="!rounded-2xl space-y-4">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        {{-- Latest weigh-in and log form --}}
+        <section class="mt-10 grid grid-cols-1 items-end gap-8 lg:mt-16 lg:grid-cols-2 lg:gap-20" aria-label="Log weight">
             <div>
-                <flux:heading size="lg" level="2">Weight Trend</flux:heading>
-                @foreach($this->chartViews as $range => $view)
-                    <flux:text wire:key="weight-chart-caption-{{ $range }}" x-show="$wire.chartRange === '{{ $range }}'" @style(['display: none' => $range !== $chartRange])>
-                        {{ $view['label'] }} · {{ $view['resolution'] }}
-                    </flux:text>
-                @endforeach
+                @if($latestEntry)
+                    <p class="text-sm text-zinc-500 dark:text-zinc-400">Last weigh-in · {{ $latestEntry->created_at->diffForHumans() }}</p>
+                    <p class="mt-2 text-6xl font-light tracking-tighter tabular-nums sm:text-8xl 2xl:text-9xl">
+                        {{ round($latestWeight, 1) }}<span class="ms-2 text-2xl tracking-normal text-zinc-400 dark:text-zinc-500">lbs</span>
+                    </p>
+                @else
+                    <p class="text-sm text-zinc-500 dark:text-zinc-400">No weigh-ins yet</p>
+                    <p class="mt-2 text-6xl font-light tracking-tighter text-zinc-300 sm:text-8xl 2xl:text-9xl dark:text-zinc-600" aria-hidden="true">—</p>
+                @endif
             </div>
-            @foreach($this->chartViews as $range => $view)
-                <div wire:key="weight-chart-trend-{{ $range }}" class="self-start" x-show="$wire.chartRange === '{{ $range }}'" @style(['display: none' => $range !== $chartRange])>
-                    <flux:badge color="{{ $view['trend']['color'] }}" icon="{{ $view['trend']['direction'] === 'Gaining' ? 'arrow-trending-up' : ($view['trend']['direction'] === 'Losing' ? 'arrow-trending-down' : 'minus') }}">
+
+            <form wire:submit="logWeight" class="lg:pb-3">
+                <h2 class="text-sm font-medium">Log today's weight</h2>
+                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Weigh in at the same time each day for the most accurate trend.</p>
+
+                <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start">
+                    <div class="flex-1">
+                        <flux:input wire:model="weightInLbs" type="number" :min="$this::MIN_WEIGHT_LBS" :max="$this::MAX_WEIGHT_LBS" step="0.1" placeholder="e.g. 185.5" inputmode="decimal" aria-label="Weight (lbs)" />
+                        <flux:error name="weightInLbs" />
+                    </div>
+                    <flux:button type="submit" variant="primary" color="emerald">Record Weight</flux:button>
+                </div>
+
+                @if($showSuccess)
+                    <x-ui.success-banner class="mt-4" wire:key="weight-success-{{ $latestEntry?->id }}">Weight recorded!</x-ui.success-banner>
+                @endif
+            </form>
+        </section>
+
+        @if($this->bodyWeightGoal)
+            {{-- Journey --}}
+            <section class="mt-10 lg:mt-16" aria-label="Your journey">
+                <div class="flex flex-col gap-1 text-sm sm:flex-row sm:justify-between">
+                    <span class="text-zinc-500 dark:text-zinc-400">
+                        Your journey ·
+                        @if($journeyPercent !== null && $journeyPercent >= 100)
+                            Goal smashed! Time to set a new one.
+                        @elseif($journeyPercent !== null && $journeyPercent >= 50)
+                            Over halfway there — stay consistent.
+                        @else
+                            every weigh-in moves you closer
+                        @endif
+                    </span>
+                    <span class="font-medium text-emerald-700 dark:text-emerald-400">
+                        {{ $journeyPercent !== null ? round($journeyPercent).'%' : '—' }} to end goal
+                    </span>
+                </div>
+
+                <div class="relative mt-4 h-px bg-zinc-200 dark:bg-white/10"
+                    role="progressbar" aria-label="Progress towards end goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($journeyPercent ?? 0) }}">
+                    <div class="absolute -top-px left-0 h-[2px] bg-emerald-500" style="width: {{ $journeyPercent ?? 0 }}%"></div>
+                    @if($milestonePercent !== null)
+                        <div class="absolute -top-1.5 size-3 -translate-x-1/2 rounded-full border-2 border-white bg-zinc-900 dark:border-zinc-950 dark:bg-white"
+                            style="left: {{ $milestonePercent }}%" title="Milestone target"></div>
+                    @endif
+                </div>
+
+                <dl class="mt-6 grid grid-cols-2 gap-y-6 text-sm sm:grid-cols-4">
+                    @foreach([
+                        ['Start weight (lbs)', $stats['current_weight']],
+                        ['Milestone target (lbs)', $stats['target_weight']],
+                        ['End goal (lbs)', $stats['end_goal']],
+                        ['Days to milestone', max(0, $stats['days_remaining'])],
+                    ] as [$label, $value])
+                        <div class="flex flex-col-reverse">
+                            <dt class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{{ $label }}</dt>
+                            <dd class="text-2xl font-light tabular-nums">{{ $value }}</dd>
+                        </div>
+                    @endforeach
+                </dl>
+            </section>
+        @else
+            <section class="mt-10 flex flex-col items-start gap-3 border-t border-zinc-100 pt-8 lg:mt-16 dark:border-white/10" aria-label="Your journey">
+                <p class="text-sm font-medium">No goals set yet.</p>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">Set your body weight goals to unlock journey tracking, milestones and countdowns.</p>
+                <flux:button :href="route('weight.goals')" wire:navigate variant="primary" color="emerald" size="sm">Set your body weight goals</flux:button>
+            </section>
+        @endif
+
+        {{-- Rates and history --}}
+        <section class="mt-10 grid grid-cols-1 gap-8 border-t border-zinc-100 pt-8 lg:mt-16 lg:grid-cols-2 lg:gap-20 dark:border-white/10">
+            <dl class="space-y-5 text-sm">
+                @if($this->bodyWeightGoal)
+                    <div class="flex flex-col-reverse">
+                        <dt class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Required loss rate from your latest weigh-in to hit milestone by {{ \Illuminate\Support\Carbon::parse($stats['milestone_date'])->format('j M Y') }}</dt>
+                        <dd class="font-medium tabular-nums">{{ $stats['required_loss_per_day'] > 0 ? $stats['required_loss_per_day'] : '—' }} lbs/day</dd>
+                    </div>
+                @endif
+                <div class="flex flex-col-reverse">
+                    <dt class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Average recent change (last 10 entries)</dt>
+                    <dd class="font-medium tabular-nums">{{ str_replace('-', '−', (string) $this->recentLossPerDay) }} lbs/entry</dd>
+                </div>
+            </dl>
+
+            <div>
+                <h2 class="text-xs uppercase tracking-widest text-zinc-400 dark:text-zinc-500">Recent history (last 10)</h2>
+
+                @if($this->recentWeights->isEmpty())
+                    <p class="mt-3 text-sm text-zinc-500 dark:text-zinc-400">No weight entries yet. Log your first one!</p>
+                @else
+                    <ul class="mt-3 divide-y divide-zinc-100 text-sm dark:divide-white/10">
+                        @foreach($this->recentWeights as $i => $entry)
+                            @php
+                                $previousEntry = $this->recentWeights[$i + 1] ?? null;
+                                $change = $previousEntry ? round($entry->weight_in_lbs - $previousEntry->weight_in_lbs, 1) : null;
+                                $entryDescription = round($entry->weight_in_lbs, 1).' lbs on '.$entry->created_at->format('d M Y');
+                            @endphp
+                            <li wire:key="weight-{{ $entry->id }}" class="group grid grid-cols-[1fr_auto_3rem_auto] items-center gap-3 py-1 tabular-nums sm:gap-4">
+                                <span>{{ round($entry->weight_in_lbs, 1) }} lbs</span>
+                                <span class="text-zinc-400 dark:text-zinc-500">{{ $entry->created_at->format('d M Y') }}</span>
+                                @if($change === null)
+                                    <span class="text-end text-zinc-400 dark:text-zinc-500" aria-label="No previous entry">—</span>
+                                @elseif($change < 0)
+                                    <span class="text-end text-emerald-600 dark:text-emerald-400">−{{ abs($change) }}</span>
+                                @else
+                                    <span class="text-end text-zinc-500 dark:text-zinc-400">{{ $change > 0 ? '+' : '' }}{{ $change }}</span>
+                                @endif
+                                <div class="flex items-center text-zinc-400 transition lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+                                    <flux:button size="xs" variant="subtle" icon="pencil-square" wire:click="editWeight({{ $entry->id }})" aria-label="Edit weigh-in of {{ $entryDescription }}" />
+                                    <flux:button size="xs" variant="subtle" icon="trash" wire:click="confirmDeleteWeight({{ $entry->id }})" aria-label="Delete weigh-in of {{ $entryDescription }}" />
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+        </section>
+
+        {{-- Trend chart: every available range is rendered up front and switched in the browser --}}
+        <section class="mt-10 border-t border-zinc-100 pt-8 lg:mt-16 dark:border-white/10" aria-label="Weight trend">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-baseline sm:justify-between">
+                <div>
+                    <h2 class="text-xs uppercase tracking-widest text-zinc-400 dark:text-zinc-500">Weight trend</h2>
+                    @foreach($this->chartViews as $range => $view)
+                        <p wire:key="weight-chart-caption-{{ $range }}" class="mt-1 text-xs text-zinc-500 dark:text-zinc-400" x-show="$wire.chartRange === '{{ $range }}'" @style(['display: none' => $range !== $chartRange])>
+                            {{ $view['label'] }} · {{ $view['resolution'] }}
+                        </p>
+                    @endforeach
+                </div>
+                @foreach($this->chartViews as $range => $view)
+                    <p wire:key="weight-chart-trend-{{ $range }}" x-show="$wire.chartRange === '{{ $range }}'" @style(['display: none' => $range !== $chartRange])
+                        @class([
+                            'text-sm font-medium tabular-nums',
+                            'text-emerald-700 dark:text-emerald-400' => $view['trend']['direction'] === 'Losing',
+                            'text-zinc-500 dark:text-zinc-400' => $view['trend']['direction'] !== 'Losing',
+                        ])>
                         {{ $view['trend']['direction'] }}
                         @if($view['trend']['change'] !== 0)
                             ({{ $view['trend']['change'] > 0 ? '+' : '' }}{{ $view['trend']['change'] }} lbs)
                         @endif
-                    </flux:badge>
-                </div>
-            @endforeach
-        </div>
-
-        <div class="inline-flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-white/5" role="group" aria-label="Chart range">
-            @foreach($this->chartRangeButtons as $button)
-                <button type="button"
-                    @if($button['is_available'])
-                        x-on:click="$wire.chartRange = '{{ $button['value'] }}'"
-                        x-bind:aria-pressed="$wire.chartRange === '{{ $button['value'] }}' ? 'true' : 'false'"
-                        x-bind:data-selected="$wire.chartRange === '{{ $button['value'] }}'"
-                    @else
-                        disabled
-                        title="Needs weigh-ins on at least 2 different days in this period"
-                    @endif
-                    aria-pressed="{{ $chartRange === $button['value'] && $button['is_available'] ? 'true' : 'false' }}"
-                    @if($chartRange === $button['value'] && $button['is_available']) data-selected="true" @endif
-                    class="rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-600 transition focus-visible:outline-2 focus-visible:outline-emerald-500 enabled:hover:text-zinc-900 disabled:cursor-not-allowed disabled:text-zinc-400 disabled:opacity-50 data-[selected=true]:bg-white data-[selected=true]:text-zinc-900 data-[selected=true]:shadow-sm dark:text-zinc-400 dark:enabled:hover:text-white dark:disabled:text-zinc-600 dark:data-[selected=true]:bg-white/15 dark:data-[selected=true]:text-white"
-                >
-                    {{ $button['button_label'] }}
-                </button>
-            @endforeach
-        </div>
-
-        @if($this->chartViews === [])
-            <x-ui.empty-state icon="chart-bar" title="Not enough weigh-ins for a trend yet." description="Log your weight on at least 2 different days and your trend line will appear here." />
-        @else
-            @foreach($this->chartViews as $range => $view)
-                <div wire:key="weight-chart-panel-{{ $range }}" class="space-y-4" x-show="$wire.chartRange === '{{ $range }}'" @style(['display: none' => $range !== $chartRange])>
-                    @if($view['high_low'])
-                        <dl class="grid grid-cols-3 gap-3">
-                            <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
-                                <dt class="text-xs text-zinc-600 dark:text-zinc-400">High</dt>
-                                <dd class="text-lg font-bold tabular-nums">{{ $view['high_low']['high']['weight'] }} lbs</dd>
-                                <dd class="text-xs text-zinc-600 dark:text-zinc-400">{{ $view['high_low']['high']['date'] }}</dd>
-                            </div>
-                            <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
-                                <dt class="text-xs text-zinc-600 dark:text-zinc-400">Low</dt>
-                                <dd class="text-lg font-bold tabular-nums">{{ $view['high_low']['low']['weight'] }} lbs</dd>
-                                <dd class="text-xs text-zinc-600 dark:text-zinc-400">{{ $view['high_low']['low']['date'] }}</dd>
-                            </div>
-                            <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
-                                <dt class="text-xs text-zinc-600 dark:text-zinc-400">Points plotted</dt>
-                                <dd class="text-lg font-bold tabular-nums">{{ count($view['points']) }}</dd>
-                                <dd class="text-xs text-zinc-600 dark:text-zinc-400">{{ $view['resolution'] }}</dd>
-                            </div>
-                        </dl>
-                    @endif
-
-                    <flux:chart :value="$view['plotted']" wire:key="weight-chart-{{ $range }}" data-chart-range="{{ $range }}">
-                        <flux:chart.viewport class="aspect-[2/1] sm:aspect-[3/1]">
-                            <flux:chart.svg>
-                                <flux:chart.line field="weight" class="text-emerald-500 dark:text-emerald-400" curve="none" />
-                                <flux:chart.area field="weight" class="text-emerald-200/50 dark:text-emerald-400/15" curve="none" />
-                                @if($view['shows_markers'])
-                                    <flux:chart.point field="weight" class="text-emerald-500 dark:text-emerald-400" r="3" />
-                                @endif
-                                <flux:chart.axis axis="x" field="date" :format="$view['axis_format']" tick-count="5">
-                                    <flux:chart.axis.tick />
-                                    <flux:chart.axis.line />
-                                </flux:chart.axis>
-                                <flux:chart.axis axis="y" tick-start="min" tick-count="4">
-                                    <flux:chart.axis.grid />
-                                    <flux:chart.axis.tick />
-                                </flux:chart.axis>
-                                <flux:chart.cursor />
-                            </flux:chart.svg>
-                            <flux:chart.tooltip>
-                                <flux:chart.tooltip.heading field="label" />
-                                <flux:chart.tooltip.value field="weight" label="Weight (lbs)" />
-                            </flux:chart.tooltip>
-                        </flux:chart.viewport>
-                    </flux:chart>
-                </div>
-            @endforeach
-        @endif
-    </flux:card>
-
-    {{-- History --}}
-    <flux:card class="!rounded-2xl">
-        <flux:heading size="lg" level="2" class="mb-4">Recent History (Last 10)</flux:heading>
-
-        @if($this->recentWeights->isEmpty())
-            <x-ui.empty-state icon="scale" title="No weight entries yet. Log your first one!" />
-        @else
-            <ul class="grid gap-2 sm:grid-cols-2">
-                @foreach($this->recentWeights as $i => $entry)
-                    @php
-                        $prev = $this->recentWeights[$i + 1] ?? null;
-                        $change = $prev ? round($entry->weight_in_lbs - $prev->weight_in_lbs, 1) : null;
-                    @endphp
-                    <li wire:key="weight-{{ $entry->id }}" class="flex items-center gap-3 rounded-xl border border-zinc-200 p-3 dark:border-white/10">
-                        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-xs font-semibold text-zinc-600 dark:bg-white/10 dark:text-zinc-300" aria-hidden="true">{{ $i + 1 }}</span>
-                        <div class="min-w-0 flex-1">
-                            <p class="font-semibold tabular-nums">{{ round($entry->weight_in_lbs, 1) }} lbs</p>
-                            <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $entry->created_at->format('d M Y') }}</p>
-                        </div>
-                        @if($change !== null)
-                            <flux:badge size="sm" color="{{ $change < 0 ? 'green' : ($change > 0 ? 'red' : 'zinc') }}">
-                                {{ $change > 0 ? '+' : '' }}{{ $change }}
-                            </flux:badge>
-                        @else
-                            <span class="text-zinc-500 dark:text-zinc-400" aria-label="No previous entry">—</span>
-                        @endif
-                        <div class="flex shrink-0 items-center">
-                            <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="editWeight({{ $entry->id }})" aria-label="Edit weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $entry->created_at->format('d M Y') }}" />
-                            <flux:button size="sm" variant="ghost" icon="trash" wire:click="confirmDeleteWeight({{ $entry->id }})" aria-label="Delete weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $entry->created_at->format('d M Y') }}" />
-                        </div>
-                    </li>
+                    </p>
                 @endforeach
-            </ul>
-        @endif
-    </flux:card>
+            </div>
+
+            <div class="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm" role="group" aria-label="Chart range">
+                @foreach($this->chartRangeButtons as $button)
+                    <button type="button"
+                        @if($button['is_available'])
+                            x-on:click="$wire.chartRange = '{{ $button['value'] }}'"
+                            x-bind:aria-pressed="$wire.chartRange === '{{ $button['value'] }}' ? 'true' : 'false'"
+                            x-bind:data-selected="$wire.chartRange === '{{ $button['value'] }}'"
+                        @else
+                            disabled
+                            title="Needs weigh-ins on at least 2 different days in this period"
+                        @endif
+                        aria-pressed="{{ $chartRange === $button['value'] && $button['is_available'] ? 'true' : 'false' }}"
+                        @if($chartRange === $button['value'] && $button['is_available']) data-selected="true" @endif
+                        class="py-1 text-zinc-500 transition focus-visible:outline-2 focus-visible:outline-emerald-500 enabled:hover:text-zinc-900 disabled:cursor-not-allowed disabled:text-zinc-300 data-[selected=true]:font-medium data-[selected=true]:text-emerald-700 data-[selected=true]:underline data-[selected=true]:decoration-2 data-[selected=true]:underline-offset-8 dark:text-zinc-400 dark:enabled:hover:text-white dark:disabled:text-zinc-600 dark:data-[selected=true]:text-emerald-400"
+                    >
+                        {{ $button['button_label'] }}
+                    </button>
+                @endforeach
+            </div>
+
+            @if($this->chartViews === [])
+                <p class="mt-6 text-sm text-zinc-500 dark:text-zinc-400">Not enough weigh-ins for a trend yet. Log your weight on at least 2 different days and your trend line will appear here.</p>
+            @else
+                @foreach($this->chartViews as $range => $view)
+                    <div wire:key="weight-chart-panel-{{ $range }}" class="mt-6 space-y-6" x-show="$wire.chartRange === '{{ $range }}'" @style(['display: none' => $range !== $chartRange])>
+                        @if($view['high_low'])
+                            <dl class="grid grid-cols-3 gap-4 text-sm">
+                                <div class="flex flex-col-reverse">
+                                    <dt class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">High · {{ $view['high_low']['high']['date'] }}</dt>
+                                    <dd class="text-xl font-light tabular-nums">{{ $view['high_low']['high']['weight'] }} <span class="text-sm text-zinc-400 dark:text-zinc-500">lbs</span></dd>
+                                </div>
+                                <div class="flex flex-col-reverse">
+                                    <dt class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Low · {{ $view['high_low']['low']['date'] }}</dt>
+                                    <dd class="text-xl font-light tabular-nums">{{ $view['high_low']['low']['weight'] }} <span class="text-sm text-zinc-400 dark:text-zinc-500">lbs</span></dd>
+                                </div>
+                                <div class="flex flex-col-reverse">
+                                    <dt class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Points plotted</dt>
+                                    <dd class="text-xl font-light tabular-nums">{{ count($view['points']) }}</dd>
+                                </div>
+                            </dl>
+                        @endif
+
+                        <flux:chart :value="$view['plotted']" wire:key="weight-chart-{{ $range }}" data-chart-range="{{ $range }}">
+                            <flux:chart.viewport class="aspect-[2/1] sm:aspect-[3/1]">
+                                <flux:chart.svg>
+                                    <flux:chart.line field="weight" class="text-emerald-500 dark:text-emerald-400" curve="none" />
+                                    @if($view['shows_markers'])
+                                        <flux:chart.point field="weight" class="text-emerald-500 dark:text-emerald-400" r="2.5" />
+                                    @endif
+                                    <flux:chart.axis axis="x" field="date" :format="$view['axis_format']" tick-count="5">
+                                        <flux:chart.axis.tick class="text-zinc-400" />
+                                        <flux:chart.axis.line class="text-zinc-200 dark:text-white/10" />
+                                    </flux:chart.axis>
+                                    <flux:chart.axis axis="y" tick-start="min" tick-count="4">
+                                        <flux:chart.axis.grid class="text-zinc-100 dark:text-white/5" />
+                                        <flux:chart.axis.tick class="text-zinc-400" />
+                                    </flux:chart.axis>
+                                    <flux:chart.cursor />
+                                </flux:chart.svg>
+                                <flux:chart.tooltip>
+                                    <flux:chart.tooltip.heading field="label" />
+                                    <flux:chart.tooltip.value field="weight" label="Weight (lbs)" />
+                                </flux:chart.tooltip>
+                            </flux:chart.viewport>
+                        </flux:chart>
+                    </div>
+                @endforeach
+            @endif
+        </section>
+    </div>
 
     {{-- Unusual weigh-in confirmation --}}
     <flux:modal wire:model="showWeightConfirmation" class="w-full max-w-md">
@@ -935,7 +961,7 @@ new #[Title('Weight Tracking')] class extends Component {
                 <flux:modal.close>
                     <flux:button variant="ghost" class="flex-1">No, let me fix it</flux:button>
                 </flux:modal.close>
-                <flux:button variant="primary" icon="check" class="flex-1" wire:click="confirmLogWeight">Yes, save it</flux:button>
+                <flux:button variant="primary" color="emerald" icon="check" class="flex-1" wire:click="confirmLogWeight">Yes, save it</flux:button>
             </div>
         </div>
     </flux:modal>
@@ -956,7 +982,7 @@ new #[Title('Weight Tracking')] class extends Component {
                 <flux:modal.close>
                     <flux:button variant="ghost" class="flex-1">Cancel</flux:button>
                 </flux:modal.close>
-                <flux:button type="submit" variant="primary" icon="check" class="flex-1">Save changes</flux:button>
+                <flux:button type="submit" variant="primary" color="emerald" icon="check" class="flex-1">Save changes</flux:button>
             </div>
         </form>
     </flux:modal>
