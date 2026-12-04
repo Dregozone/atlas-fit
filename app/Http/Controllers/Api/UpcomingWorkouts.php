@@ -64,6 +64,7 @@ class UpcomingWorkouts extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
             ],
+            'unit' => $user->weightUnit()->unit,
         ])->header('Cache-Control', 'no-store');
     }
 

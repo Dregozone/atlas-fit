@@ -2,26 +2,34 @@
 
 use App\Models\Workout;
 use App\Models\CompletedWorkout;
+use App\Services\WeightUnit;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 new #[Title('Workouts')] class extends Component {
 
-    #[Validate('required|string|max:255')]
     public string $equipment = '';
 
-    #[Validate('required|integer|min:1|max:100')]
     public int $sets = 3;
 
-    #[Validate('required|integer|min:1|max:100')]
     public int $reps = 5;
 
-    #[Validate('required|numeric|min:0|max:2000')]
+    /**
+     * The weight lifted, in the user's chosen unit. Stored in lbs.
+     */
     public float $weight = 0;
 
+    /** Heaviest weight that can be logged, in lbs. */
+    public const MAX_WEIGHT_LBS = 2000;
+
     public bool $showSuccess = false;
+
+    #[Computed]
+    public function unit(): WeightUnit
+    {
+        return auth()->user()->weightUnit();
+    }
 
     #[Computed]
     public function availableExercises()
@@ -41,14 +49,19 @@ new #[Title('Workouts')] class extends Component {
 
     public function logWorkout(): void
     {
-        $this->validate();
+        $this->validate([
+            'equipment' => 'required|string|max:255',
+            'sets' => 'required|integer|min:1|max:100',
+            'reps' => 'required|integer|min:1|max:100',
+            'weight' => 'required|numeric|min:0|max:'.$this->unit->fromLbs(self::MAX_WEIGHT_LBS),
+        ]);
 
         CompletedWorkout::create([
             'user_id' => auth()->id(),
             'equipment' => $this->equipment,
             'sets' => $this->sets,
             'reps' => $this->reps,
-            'weight' => $this->weight,
+            'weight' => $this->unit->toLbs($this->weight),
             'is_deleted' => false,
         ]);
 
@@ -122,16 +135,21 @@ new #[Title('Workouts')] class extends Component {
                     @endforeach
                 </div>
 
+                @php
+                    $unitLabel = $this->unit->label();
+                    $weightStep = $this->unit->step();
+                    $maxWeight = $this->unit->fromLbs($this::MAX_WEIGHT_LBS);
+                @endphp
                 <flux:field>
-                    <flux:label>Weight (lbs)</flux:label>
+                    <flux:label>Weight ({{ $unitLabel }})</flux:label>
                     <div class="flex items-center gap-1.5">
-                        <flux:button type="button" size="sm" variant="filled" icon="minus" x-on:click="step('weight', -2.5, 0, 2000)" aria-label="Decrease weight by 2.5 lbs" />
-                        <flux:input wire:model="weight" type="number" min="0" step="2.5" class="[&_input]:text-center" />
-                        <flux:button type="button" size="sm" variant="filled" icon="plus" x-on:click="step('weight', 2.5, 0, 2000)" aria-label="Increase weight by 2.5 lbs" />
+                        <flux:button type="button" size="sm" variant="filled" icon="minus" x-on:click="step('weight', -{{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Decrease weight by {{ $weightStep }} {{ $unitLabel }}" />
+                        <flux:input wire:model="weight" type="number" min="0" step="{{ $weightStep }}" class="[&_input]:text-center" />
+                        <flux:button type="button" size="sm" variant="filled" icon="plus" x-on:click="step('weight', {{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Increase weight by {{ $weightStep }} {{ $unitLabel }}" />
                     </div>
                     <div class="flex flex-wrap gap-2" role="group" aria-label="Add plates">
-                        @foreach([5, 10, 25, 45] as $plate)
-                            <button type="button" x-on:click="step('weight', {{ $plate * 2 }}, 0, 2000)"
+                        @foreach($this->unit->plates() as $plate)
+                            <button type="button" x-on:click="step('weight', {{ $plate * 2 }}, 0, {{ $maxWeight }})"
                                 class="rounded-full border border-zinc-200 px-3 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-500 active:scale-95 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-300"
                             >+{{ $plate }} × 2</button>
                         @endforeach
@@ -141,7 +159,7 @@ new #[Title('Workouts')] class extends Component {
 
                 <div class="flex items-center justify-between rounded-xl bg-zinc-50 px-4 py-3 text-sm dark:bg-white/5" aria-live="polite">
                     <span class="text-zinc-600 dark:text-zinc-400">Total volume</span>
-                    <span class="font-bold tabular-nums" x-text="(Number($wire.sets) * Number($wire.reps) * Number($wire.weight)).toLocaleString() + ' lbs'"></span>
+                    <span class="font-bold tabular-nums" x-text="(Number($wire.sets) * Number($wire.reps) * Number($wire.weight)).toLocaleString() + ' {{ $unitLabel }}'"></span>
                 </div>
 
                 <flux:button type="submit" variant="primary" icon="check" class="w-full">
@@ -177,7 +195,7 @@ new #[Title('Workouts')] class extends Component {
                                         <div class="min-w-0 flex-1">
                                             <p class="truncate font-medium">{{ $workout->equipment }}</p>
                                             <p class="text-sm tabular-nums text-zinc-600 dark:text-zinc-400">
-                                                {{ $workout->sets }} sets × {{ $workout->reps }} reps · <span class="font-semibold text-zinc-900 dark:text-white">{{ $workout->weight }} lbs</span>
+                                                {{ $workout->sets }} sets × {{ $workout->reps }} reps · <span class="font-semibold text-zinc-900 dark:text-white">{{ $this->unit->format((float) $workout->weight) }}</span>
                                             </p>
                                         </div>
                                         <span class="hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400">{{ $workout->created_at->format('d M') }}</span>

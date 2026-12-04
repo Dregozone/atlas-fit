@@ -2,6 +2,7 @@
 
 use App\Models\BodyWeight;
 use App\Models\BodyWeightGoal;
+use App\Services\WeightUnit;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -31,6 +32,9 @@ new #[Title('Weight Tracking')] class extends Component {
     /** Markers are drawn on each point only while the chart is not too dense. */
     private const MAX_CHART_MARKERS = 90;
 
+    /**
+     * The new weigh-in, in the user's chosen unit (lbs unless they chose kg). Stored in lbs.
+     */
     public ?float $weightInLbs = null;
 
     public bool $showSuccess = false;
@@ -41,6 +45,9 @@ new #[Title('Weight Tracking')] class extends Component {
 
     public bool $showEditWeight = false;
     public ?int $editingWeightId = null;
+    /**
+     * The weigh-in being edited, in the user's chosen unit. Stored in lbs.
+     */
     public ?float $editWeightInLbs = null;
 
     public bool $showDeleteWeight = false;
@@ -49,6 +56,12 @@ new #[Title('Weight Tracking')] class extends Component {
     public function mount(): void
     {
         $this->ensureChartRangeIsAvailable();
+    }
+
+    #[Computed]
+    public function unit(): WeightUnit
+    {
+        return auth()->user()->weightUnit();
     }
 
     #[Computed]
@@ -90,14 +103,14 @@ new #[Title('Weight Tracking')] class extends Component {
         $latestWeight = (float) ($this->recentWeights->first()?->weight_in_lbs ?? $goal->start_weight);
 
         $requiredLossPerDay = $daysRemaining > 0
-            ? round(($latestWeight - $goal->milestone_goal_weight) / $daysRemaining, 2)
+            ? $this->unit->fromLbs(($latestWeight - $goal->milestone_goal_weight) / $daysRemaining, 2)
             : 0;
 
         return [
-            'current_weight' => round($goal->start_weight, 1),
-            'end_goal' => round($goal->end_goal_weight, 1),
-            'target_weight' => round($goal->milestone_goal_weight, 1),
-            'latest_weight' => round($latestWeight, 1),
+            'current_weight' => $this->unit->fromLbs($goal->start_weight),
+            'end_goal' => $this->unit->fromLbs($goal->end_goal_weight),
+            'target_weight' => $this->unit->fromLbs($goal->milestone_goal_weight),
+            'latest_weight' => $this->unit->fromLbs($latestWeight),
             'milestone_date' => $goal->milestone_date,
             'days_remaining' => $daysRemaining,
             'required_loss_per_day' => $requiredLossPerDay,
@@ -121,7 +134,7 @@ new #[Title('Weight Tracking')] class extends Component {
             $count++;
         }
 
-        return round($totalDiff / $count, 2);
+        return $this->unit->fromLbs($totalDiff / $count, 2);
     }
 
     /**
@@ -142,7 +155,7 @@ new #[Title('Weight Tracking')] class extends Component {
             ->get()
             ->map(fn (BodyWeight $entry) => [
                 'date' => Carbon::parse($entry->entry_date)->toDateString(),
-                'weight' => round((float) $entry->average_weight, 1),
+                'weight' => $this->unit->fromLbs((float) $entry->average_weight),
                 'entries' => (int) $entry->entry_count,
             ])
             ->values();
@@ -352,7 +365,7 @@ new #[Title('Weight Tracking')] class extends Component {
 
         $change = round(end($points)['weight'] - $points[0]['weight'], 1);
 
-        if (abs($change) <= self::MAINTAINING_THRESHOLD_LBS) {
+        if (abs($change) <= self::MAINTAINING_THRESHOLD_LBS / ($this->unit->isKg() ? WeightUnit::LBS_PER_KG : 1)) {
             return [
                 'direction' => 'Maintaining',
                 'change' => $change,
@@ -504,7 +517,7 @@ new #[Title('Weight Tracking')] class extends Component {
      */
     private function weightRules(string $field): array
     {
-        return [$field => ['required', 'numeric', 'min:'.self::MIN_WEIGHT_LBS, 'max:'.self::MAX_WEIGHT_LBS]];
+        return [$field => ['required', 'numeric', 'min:'.$this->minWeight(), 'max:'.$this->maxWeight()]];
     }
 
     /**
@@ -512,13 +525,29 @@ new #[Title('Weight Tracking')] class extends Component {
      */
     private function weightMessages(string $field): array
     {
-        $outOfRange = 'Weight must be between '.self::MIN_WEIGHT_LBS.' and '.self::MAX_WEIGHT_LBS.' lbs. Check for a misplaced decimal point.';
+        $outOfRange = 'Weight must be between '.$this->minWeight().' and '.$this->maxWeight().' '.$this->unit->label().'. Check for a misplaced decimal point.';
 
         return [
-            $field.'.required' => 'Enter your weight in lbs.',
+            $field.'.required' => 'Enter your weight in '.$this->unit->label().'.',
             $field.'.min' => $outOfRange,
             $field.'.max' => $outOfRange,
         ];
+    }
+
+    /**
+     * The lightest weigh-in accepted, in the user's unit.
+     */
+    public function minWeight(): float
+    {
+        return $this->unit->fromLbs(self::MIN_WEIGHT_LBS);
+    }
+
+    /**
+     * The heaviest weigh-in accepted, in the user's unit.
+     */
+    public function maxWeight(): float
+    {
+        return $this->unit->fromLbs(self::MAX_WEIGHT_LBS);
     }
 
     /**
@@ -528,13 +557,15 @@ new #[Title('Weight Tracking')] class extends Component {
      */
     private function checkAgainstLastWeighIn(float $weight): array
     {
+        $unitLabel = $this->unit->label();
+
         $lastEntry = $this->recentWeights->first();
 
         if (! $lastEntry || $lastEntry->weight_in_lbs <= 0) {
             return ['status' => 'ok', 'message' => ''];
         }
 
-        $lastWeight = round((float) $lastEntry->weight_in_lbs, 1);
+        $lastWeight = $this->unit->fromLbs((float) $lastEntry->weight_in_lbs);
         $difference = round($weight - $lastWeight, 1);
         $percent = round(abs($difference) / $lastWeight * 100, 1);
 
@@ -548,7 +579,7 @@ new #[Title('Weight Tracking')] class extends Component {
         if ($percent > self::BLOCK_CHANGE_PERCENT && $isRecent) {
             return [
                 'status' => 'blocked',
-                'message' => "That's {$percent}% away from your last weigh-in ({$lastWeight} lbs on {$lastDate}), which is too far to be right. "
+                'message' => "That's {$percent}% away from your last weigh-in ({$lastWeight} {$unitLabel} on {$lastDate}), which is too far to be right. "
                     .'If your last weigh-in was wrong, edit it in Recent History below.',
             ];
         }
@@ -557,7 +588,7 @@ new #[Title('Weight Tracking')] class extends Component {
 
         return [
             'status' => 'confirm',
-            'message' => abs($difference)." lbs ({$percent}%) {$direction} than your last weigh-in of {$lastWeight} lbs on {$lastDate}.",
+            'message' => abs($difference)." {$unitLabel} ({$percent}%) {$direction} than your last weigh-in of {$lastWeight} {$unitLabel} on {$lastDate}.",
         ];
     }
 
@@ -606,10 +637,11 @@ new #[Title('Weight Tracking')] class extends Component {
     private function storeWeight(): void
     {
         $previousWeight = $this->recentWeights->first()?->weight_in_lbs;
+        $previousWeight = $previousWeight === null ? null : $this->unit->fromLbs((float) $previousWeight);
 
         BodyWeight::create([
             'user_id' => auth()->id(),
-            'weight_in_lbs' => $this->weightInLbs,
+            'weight_in_lbs' => $this->unit->toLbs((float) $this->weightInLbs),
         ]);
 
         $loggedWeight = (float) $this->weightInLbs;
@@ -626,7 +658,7 @@ new #[Title('Weight Tracking')] class extends Component {
 
         $this->resetValidation('editWeightInLbs');
         $this->editingWeightId = $entry->id;
-        $this->editWeightInLbs = round((float) $entry->weight_in_lbs, 1);
+        $this->editWeightInLbs = $this->unit->fromLbs((float) $entry->weight_in_lbs);
         $this->showEditWeight = true;
     }
 
@@ -635,7 +667,7 @@ new #[Title('Weight Tracking')] class extends Component {
         $this->validate($this->weightRules('editWeightInLbs'), $this->weightMessages('editWeightInLbs'));
 
         $this->findOwnWeight((int) $this->editingWeightId)->update([
-            'weight_in_lbs' => $this->editWeightInLbs,
+            'weight_in_lbs' => $this->unit->toLbs((float) $this->editWeightInLbs),
         ]);
 
         $this->reset('showEditWeight', 'editingWeightId', 'editWeightInLbs');
@@ -682,7 +714,7 @@ new #[Title('Weight Tracking')] class extends Component {
         $difference = round($loggedWeight - $previousWeight, 1);
 
         return match (true) {
-            $difference < 0 => 'Down '.abs($difference).' lbs since your last weigh-in!',
+            $difference < 0 => 'Down '.abs($difference).' '.$this->unit->label().' since your last weigh-in!',
             $difference > 0 => 'Weigh-in logged — consistency is what counts.',
             default => 'Holding steady — weigh-in logged!',
         };
@@ -692,7 +724,9 @@ new #[Title('Weight Tracking')] class extends Component {
 
 <div class="af-stagger flex flex-col gap-6">
     @php
+        $unitLabel = $this->unit->label();
         $latestWeight = $this->recentWeights->first()?->weight_in_lbs;
+        $latestWeight = $latestWeight === null ? null : $this->unit->fromLbs((float) $latestWeight);
         $stats = $this->goalStats;
         $journeyPercent = null;
 
@@ -722,8 +756,8 @@ new #[Title('Weight Tracking')] class extends Component {
 
             <form wire:submit="logWeight" class="space-y-4">
                 <flux:field>
-                    <flux:label>Weight (lbs)</flux:label>
-                    <flux:input wire:model="weightInLbs" type="number" :min="$this::MIN_WEIGHT_LBS" :max="$this::MAX_WEIGHT_LBS" step="0.1" placeholder="e.g. 185.5" inputmode="decimal" class="[&_input]:!h-14 [&_input]:!text-2xl [&_input]:font-bold [&_input]:tabular-nums" />
+                    <flux:label>Weight ({{ $unitLabel }})</flux:label>
+                    <flux:input wire:model="weightInLbs" type="number" :min="$this->minWeight()" :max="$this->maxWeight()" step="0.1" :placeholder="$this->unit->isKg() ? 'e.g. 84.2' : 'e.g. 185.5'" inputmode="decimal" class="[&_input]:!h-14 [&_input]:!text-2xl [&_input]:font-bold [&_input]:tabular-nums" />
                     <flux:error name="weightInLbs" />
                 </flux:field>
                 <flux:button type="submit" variant="primary" icon="check" class="w-full">Record Weight</flux:button>
@@ -732,7 +766,7 @@ new #[Title('Weight Tracking')] class extends Component {
             @if($latestWeight !== null)
                 <div class="mt-5 flex items-center justify-between rounded-xl bg-zinc-50 px-4 py-3 text-sm dark:bg-white/5">
                     <span class="text-zinc-600 dark:text-zinc-400">Last weigh-in</span>
-                    <span class="font-semibold tabular-nums">{{ round($latestWeight, 1) }} lbs · {{ $this->recentWeights->first()->created_at->diffForHumans() }}</span>
+                    <span class="font-semibold tabular-nums">{{ round($latestWeight, 1) }} {{ $unitLabel }} · {{ $this->recentWeights->first()->created_at->diffForHumans() }}</span>
                 </div>
             @endif
         </flux:card>
@@ -759,9 +793,9 @@ new #[Title('Weight Tracking')] class extends Component {
                             </flux:text>
                             <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
                                 @foreach([
-                                    ['Start weight (lbs)', $stats['current_weight']],
-                                    ['Milestone target (lbs)', $stats['target_weight']],
-                                    ['End goal (lbs)', $stats['end_goal']],
+                                    ['Start weight ('.$unitLabel.')', $stats['current_weight']],
+                                    ['Milestone target ('.$unitLabel.')', $stats['target_weight']],
+                                    ['End goal ('.$unitLabel.')', $stats['end_goal']],
                                     ['Days to milestone', $stats['days_remaining']],
                                 ] as [$label, $value])
                                     <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
@@ -776,10 +810,10 @@ new #[Title('Weight Tracking')] class extends Component {
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <x-ui.stat icon="flag" tone="sky"
-                        :value="($stats['required_loss_per_day'] > 0 ? $stats['required_loss_per_day'] : '—').' lbs/day'"
+                        :value="($stats['required_loss_per_day'] > 0 ? $stats['required_loss_per_day'] : '—').' '.$unitLabel.'/day'"
                         :label="'Required loss rate from your latest weigh-in to hit milestone by '.\Illuminate\Support\Carbon::parse($stats['milestone_date'])->format('j M Y')" />
                     <x-ui.stat icon="arrow-trending-down" :tone="$this->recentLossPerDay < 0 ? 'emerald' : 'amber'"
-                        :value="$this->recentLossPerDay.' lbs/entry'"
+                        :value="$this->recentLossPerDay.' '.$unitLabel.'/entry'"
                         label="Average recent change (last 10 entries)" />
                 </div>
             @else
@@ -806,7 +840,7 @@ new #[Title('Weight Tracking')] class extends Component {
                     <flux:badge color="{{ $view['trend']['color'] }}" icon="{{ $view['trend']['direction'] === 'Gaining' ? 'arrow-trending-up' : ($view['trend']['direction'] === 'Losing' ? 'arrow-trending-down' : 'minus') }}">
                         {{ $view['trend']['direction'] }}
                         @if($view['trend']['change'] !== 0)
-                            ({{ $view['trend']['change'] > 0 ? '+' : '' }}{{ $view['trend']['change'] }} lbs)
+                            ({{ $view['trend']['change'] > 0 ? '+' : '' }}{{ $view['trend']['change'] }} {{ $unitLabel }})
                         @endif
                     </flux:badge>
                 </div>
@@ -842,12 +876,12 @@ new #[Title('Weight Tracking')] class extends Component {
                         <dl class="grid grid-cols-3 gap-3">
                             <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
                                 <dt class="text-xs text-zinc-600 dark:text-zinc-400">High</dt>
-                                <dd class="text-lg font-bold tabular-nums">{{ $view['high_low']['high']['weight'] }} lbs</dd>
+                                <dd class="text-lg font-bold tabular-nums">{{ $view['high_low']['high']['weight'] }} {{ $unitLabel }}</dd>
                                 <dd class="text-xs text-zinc-600 dark:text-zinc-400">{{ $view['high_low']['high']['date'] }}</dd>
                             </div>
                             <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
                                 <dt class="text-xs text-zinc-600 dark:text-zinc-400">Low</dt>
-                                <dd class="text-lg font-bold tabular-nums">{{ $view['high_low']['low']['weight'] }} lbs</dd>
+                                <dd class="text-lg font-bold tabular-nums">{{ $view['high_low']['low']['weight'] }} {{ $unitLabel }}</dd>
                                 <dd class="text-xs text-zinc-600 dark:text-zinc-400">{{ $view['high_low']['low']['date'] }}</dd>
                             </div>
                             <div class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
@@ -878,7 +912,7 @@ new #[Title('Weight Tracking')] class extends Component {
                             </flux:chart.svg>
                             <flux:chart.tooltip>
                                 <flux:chart.tooltip.heading field="label" />
-                                <flux:chart.tooltip.value field="weight" label="Weight (lbs)" />
+                                <flux:chart.tooltip.value field="weight" label="Weight ({{ $unitLabel }})" />
                             </flux:chart.tooltip>
                         </flux:chart.viewport>
                     </flux:chart>
@@ -898,12 +932,12 @@ new #[Title('Weight Tracking')] class extends Component {
                 @foreach($this->recentWeights as $i => $entry)
                     @php
                         $prev = $this->recentWeights[$i + 1] ?? null;
-                        $change = $prev ? round($entry->weight_in_lbs - $prev->weight_in_lbs, 1) : null;
+                        $change = $prev ? $this->unit->fromLbs($entry->weight_in_lbs - $prev->weight_in_lbs) : null;
                     @endphp
                     <li wire:key="weight-{{ $entry->id }}" class="flex items-center gap-3 rounded-xl border border-zinc-200 p-3 dark:border-white/10">
                         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-xs font-semibold text-zinc-600 dark:bg-white/10 dark:text-zinc-300" aria-hidden="true">{{ $i + 1 }}</span>
                         <div class="min-w-0 flex-1">
-                            <p class="font-semibold tabular-nums">{{ round($entry->weight_in_lbs, 1) }} lbs</p>
+                            <p class="font-semibold tabular-nums">{{ $this->unit->format((float) $entry->weight_in_lbs) }}</p>
                             <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $entry->created_at->format('d M Y') }}</p>
                         </div>
                         @if($change !== null)
@@ -914,8 +948,8 @@ new #[Title('Weight Tracking')] class extends Component {
                             <span class="text-zinc-500 dark:text-zinc-400" aria-label="No previous entry">—</span>
                         @endif
                         <div class="flex shrink-0 items-center">
-                            <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="editWeight({{ $entry->id }})" aria-label="Edit weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $entry->created_at->format('d M Y') }}" />
-                            <flux:button size="sm" variant="ghost" icon="trash" wire:click="confirmDeleteWeight({{ $entry->id }})" aria-label="Delete weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $entry->created_at->format('d M Y') }}" />
+                            <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="editWeight({{ $entry->id }})" aria-label="Edit weigh-in of {{ $this->unit->format((float) $entry->weight_in_lbs) }} on {{ $entry->created_at->format('d M Y') }}" />
+                            <flux:button size="sm" variant="ghost" icon="trash" wire:click="confirmDeleteWeight({{ $entry->id }})" aria-label="Delete weigh-in of {{ $this->unit->format((float) $entry->weight_in_lbs) }} on {{ $entry->created_at->format('d M Y') }}" />
                         </div>
                     </li>
                 @endforeach
@@ -927,7 +961,7 @@ new #[Title('Weight Tracking')] class extends Component {
     <flux:modal wire:model="showWeightConfirmation" class="w-full max-w-md">
         <div class="space-y-5">
             <div>
-                <flux:heading size="lg">Is {{ $weightInLbs !== null ? round($weightInLbs, 1) : '' }} lbs right?</flux:heading>
+                <flux:heading size="lg">Is {{ $weightInLbs !== null ? round($weightInLbs, 1) : '' }} {{ $unitLabel }} right?</flux:heading>
                 <flux:text class="mt-2">That's {{ $weightConfirmationMessage }}</flux:text>
                 <flux:text class="mt-2">Check for a typo before saving.</flux:text>
             </div>
@@ -948,8 +982,8 @@ new #[Title('Weight Tracking')] class extends Component {
                 <flux:text class="mt-2">Correct a weigh-in you entered by mistake.</flux:text>
             </div>
             <flux:field>
-                <flux:label>Weight (lbs)</flux:label>
-                <flux:input wire:model="editWeightInLbs" type="number" :min="$this::MIN_WEIGHT_LBS" :max="$this::MAX_WEIGHT_LBS" step="0.1" inputmode="decimal" />
+                <flux:label>Weight ({{ $unitLabel }})</flux:label>
+                <flux:input wire:model="editWeightInLbs" type="number" :min="$this->minWeight()" :max="$this->maxWeight()" step="0.1" inputmode="decimal" />
                 <flux:error name="editWeightInLbs" />
             </flux:field>
             <div class="flex gap-2">
