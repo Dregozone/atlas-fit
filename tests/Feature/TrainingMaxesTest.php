@@ -9,13 +9,14 @@ use Carbon\Carbon;
 use Livewire\Livewire;
 
 /**
- * Monday 6 July 2026 is session "a" (Chest + Shoulders), which includes the bench press.
+ * Monday 6 July 2026 is session "a" (Chest + Shoulders), which includes the bench press. A user
+ * created that day starts their programme that week, so they are in rotation week 1.
  */
 function travelToBenchDay(): Rotation
 {
     test()->travelTo(Carbon::parse('2026-07-06 09:00'));
 
-    return Rotation::where('week', ((int) now()->format('W') % 3) + 1)->firstOrFail();
+    return Rotation::where('week', 1)->firstOrFail();
 }
 
 function logWorkout(User $user, string $equipment, float $weight, int $reps)

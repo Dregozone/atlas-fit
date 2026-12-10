@@ -377,7 +377,7 @@ new #[Title('Dashboard')] class extends Component {
                         <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ $pb['name'] }}</p>
                         @if($pb['e1rm'])
                             <p class="mt-1 text-2xl font-bold tabular-nums"><span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">e1RM</span> {{ $unit->number((float) $pb['e1rm'], 0) }} <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">{{ $unit->label() }}</span></p>
-                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $unit->format((float) $pb['lbs']) }} × {{ $pb['reps'] }}</p>
+                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $unit->number((float) $pb['lbs']) }} × {{ $pb['reps'] }}</p>
                         @else
                             <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">No data yet</p>
                         @endif
