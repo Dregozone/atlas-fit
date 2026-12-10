@@ -1,13 +1,15 @@
 <?php
 
-use App\Models\Rotation;
 use App\Models\Consumed;
 use App\Models\Achievement;
 use App\Models\CompletedWorkout;
-use App\Services\MacroCalculator;
+use App\Services\DailyIntake;
+use App\Services\MacroTargets;
+use App\Services\PersonalBests;
 use App\Services\TrainingMaxes;
+use App\Services\UserClock;
 use App\Services\UserSchedule;
-use Illuminate\Support\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -35,25 +37,28 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     #[Computed]
+    public function clock(): UserClock
+    {
+        return new UserClock(auth()->user());
+    }
+
+    #[Computed]
     public function todaySchedule(): array
     {
-        return $this->buildDaySchedule(Carbon::now());
+        return $this->buildDaySchedule($this->clock->now());
     }
 
     #[Computed]
     public function tomorrowSchedule(): array
     {
-        return $this->buildDaySchedule(Carbon::now()->addDay());
+        return $this->buildDaySchedule($this->clock->now()->addDay());
     }
 
-    private function buildDaySchedule(Carbon $date): array
+    private function buildDaySchedule(CarbonInterface $date): array
     {
         $dayName = $date->format('l');
-        $weekNumber = (int) $date->format('W');
-        $rotationWeek = ($weekNumber % 3) + 1;
-
-        $rotation = Rotation::where('week', $rotationWeek)->first();
         $schedule = new UserSchedule(auth()->user());
+        $rotation = $schedule->rotationFor($date);
 
         if (! $schedule->sessionKeyFor($dayName)) {
             return [
@@ -98,49 +103,20 @@ new #[Title('Dashboard')] class extends Component {
     #[Computed]
     public function macroGoals(): array
     {
-        $user = auth()->user();
-
-        if (! $user->body_weight_lbs || ! $user->fitness_goal) {
-            return ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null];
-        }
-
-        $calc = new MacroCalculator;
-        $calc->setWeightLbs($user->body_weight_lbs);
-        $calc->setGoal($user->fitness_goal);
-        $calc->findMacros();
-
-        return [
-            'carbs' => round($calc->getCarbs()),
-            'protein' => round($calc->getProtein()),
-            'fat' => round($calc->getFat()),
-            'calories' => round($calc->getCalories()),
-        ];
+        return app(MacroTargets::class)->for(auth()->user())
+            ?? ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null];
     }
 
     #[Computed]
     public function macrosUsedToday(): object
     {
-        return Consumed::query()
-            ->join('meal_items', 'consumeds.meal_item_id', '=', 'meal_items.id')
-            ->where('consumeds.user_id', auth()->id())
-            ->whereDate('consumeds.created_at', Carbon::today())
-            ->selectRaw('
-                COALESCE(SUM(consumeds.quantity * meal_items.carbs), 0) AS carbs,
-                COALESCE(SUM(consumeds.quantity * meal_items.protein), 0) AS protein,
-                COALESCE(SUM(consumeds.quantity * meal_items.fat), 0) AS fat,
-                COALESCE(SUM(consumeds.quantity * meal_items.calories), 0) AS calories
-            ')
-            ->first();
+        return app(DailyIntake::class)->totalsFor(auth()->user(), $this->clock->today());
     }
 
     #[Computed]
     public function achievements(): Collection
     {
-        $personalBests = CompletedWorkout::where('user_id', auth()->id())
-            ->where('is_deleted', false)
-            ->selectRaw('MAX(weight) AS pb, equipment')
-            ->groupBy('equipment')
-            ->pluck('pb', 'equipment');
+        $personalBests = app(PersonalBests::class)->maxWeights(auth()->user());
 
         return Achievement::orderBy('satisfied_by_item')
             ->orderBy('satisfied_by_amount')
@@ -178,9 +154,11 @@ new #[Title('Dashboard')] class extends Component {
 
 <div class="af-stagger flex flex-col gap-6">
 @php
-    $hour = now()->hour;
+    $localNow = $this->clock->now();
+    $hour = $localNow->hour;
     $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
     $firstName = \Illuminate\Support\Str::before(auth()->user()->name, ' ');
+    $unit = auth()->user()->weightUnit();
     $today = $this->todaySchedule;
     $tomorrow = $this->tomorrowSchedule;
     $goals = $this->macroGoals;
@@ -218,7 +196,7 @@ new #[Title('Dashboard')] class extends Component {
         <div class="af-hero absolute inset-0 opacity-90" aria-hidden="true"></div>
         <div class="relative grid gap-8 lg:grid-cols-[1fr_auto] lg:items-center">
             <div>
-                <p class="text-sm font-medium text-emerald-300">{{ now()->format('l, j F') }}</p>
+                <p class="text-sm font-medium text-emerald-300">{{ $localNow->format('l, j F') }}</p>
                 <h1 id="dashboard-greeting" class="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">
                     {{ $greeting }}, <span class="af-gradient-text">{{ $firstName }}</span>
                 </h1>
@@ -326,7 +304,7 @@ new #[Title('Dashboard')] class extends Component {
                                             @if($today['rotation'] && $this->trainingMaxes->isLoaded($ex))
                                                 @php $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $today['rotation']); @endphp
                                                 @if($targetWeight !== null)
-                                                    <flux:badge size="sm" color="emerald" data-test="target-weight">{{ \App\Services\OneRepMax::formatLbs($targetWeight) }} lbs</flux:badge>
+                                                    <flux:badge size="sm" color="emerald" data-test="target-weight">{{ $unit->format((float) $targetWeight) }}</flux:badge>
                                                 @else
                                                     <span class="flex shrink-0 flex-col items-end text-xs">
                                                         <span class="tabular-nums text-zinc-600 dark:text-zinc-400">{{ $today['rotation']->weight_percent }}% 1RM</span>
@@ -374,7 +352,7 @@ new #[Title('Dashboard')] class extends Component {
                     @foreach(collect($tomorrow['primary_exercises'])->concat($tomorrow['secondary_exercises']) as $ex)
                         @php $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $tomorrow['rotation']); @endphp
                         <li class="rounded-full border border-zinc-200 px-3 py-1 text-sm dark:border-white/10">
-                            {{ $ex->equipment }}@if($targetWeight !== null)<span class="text-zinc-500 dark:text-zinc-400"> · {{ \App\Services\OneRepMax::formatLbs($targetWeight) }} lbs</span>@endif
+                            {{ $ex->equipment }}@if($targetWeight !== null)<span class="text-zinc-500 dark:text-zinc-400"> · {{ $unit->format((float) $targetWeight) }}</span>@endif
                         </li>
                     @endforeach
                 </ul>
@@ -398,8 +376,8 @@ new #[Title('Dashboard')] class extends Component {
                     <li class="rounded-xl border p-4 {{ $pb['e1rm'] ? 'border-amber-200 bg-linear-to-br from-amber-50 to-white dark:border-amber-400/20 dark:from-amber-400/10 dark:to-transparent' : 'border-zinc-200 dark:border-white/10' }}">
                         <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ $pb['name'] }}</p>
                         @if($pb['e1rm'])
-                            <p class="mt-1 text-2xl font-bold tabular-nums"><span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">e1RM</span> {{ round($pb['e1rm']) }} <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">lbs</span></p>
-                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ \App\Services\OneRepMax::formatLbs($pb['lbs']) }} × {{ $pb['reps'] }}</p>
+                            <p class="mt-1 text-2xl font-bold tabular-nums"><span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">e1RM</span> {{ $unit->number((float) $pb['e1rm'], 0) }} <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">{{ $unit->label() }}</span></p>
+                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $unit->format((float) $pb['lbs']) }} × {{ $pb['reps'] }}</p>
                         @else
                             <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">No data yet</p>
                         @endif
@@ -466,7 +444,7 @@ new #[Title('Dashboard')] class extends Component {
                         <div class="relative min-w-0 flex-1">
                             <p class="font-medium {{ $achievement->unlocked ? 'text-emerald-800 dark:text-emerald-300' : '' }}">{{ $achievement->name }}</p>
                             <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ $achievement->details }}</p>
-                            <p class="text-xs text-zinc-500 dark:text-zinc-400">PB: {{ $achievement->pb ?? '–' }} / {{ $achievement->satisfied_by_amount }} lbs</p>
+                            <p class="text-xs text-zinc-500 dark:text-zinc-400">PB: {{ $achievement->pb !== null ? $unit->number((float) $achievement->pb) : '–' }} / {{ $unit->format($achievement->satisfied_by_amount) }}</p>
                             @unless($achievement->unlocked)
                                 <x-ui.progress-bar :percent="$achievement->percent" color="bg-violet-500" height="h-1.5" class="mt-2" :label="$achievement->name.' progress'" />
                             @endunless
@@ -510,13 +488,13 @@ new #[Title('Dashboard')] class extends Component {
 
                     <div class="mt-3">
                         @if($achievement->unlocked)
-                            <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ $achievement->pb }} / {{ $achievement->satisfied_by_amount }} lbs — Completed!</p>
+                            <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ $unit->number((float) $achievement->pb) }} / {{ $unit->format($achievement->satisfied_by_amount) }} — Completed!</p>
                         @elseif($achievement->not_started)
                             <p class="text-sm text-zinc-500 dark:text-zinc-400">Not started</p>
                             <x-ui.progress-bar :percent="0" class="mt-1.5" :label="$achievement->name.' progress'" />
                         @else
                             <div class="flex items-baseline justify-between">
-                                <p class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ $achievement->pb }} / {{ $achievement->satisfied_by_amount }} lbs</p>
+                                <p class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ $unit->number((float) $achievement->pb) }} / {{ $unit->format($achievement->satisfied_by_amount) }}</p>
                                 <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $achievement->percent }}%</p>
                             </div>
                             <x-ui.progress-bar :percent="$achievement->percent" :color="$barColor" class="mt-1.5" :label="$achievement->name.' progress'" />

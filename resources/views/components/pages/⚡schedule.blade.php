@@ -5,6 +5,7 @@ use App\Models\UserDay;
 use App\Models\Workout;
 use App\Models\WorkoutSession;
 use App\Services\TrainingMaxes;
+use App\Services\UserClock;
 use App\Services\UserSchedule;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -23,6 +24,8 @@ new #[Title('Schedule')] class extends Component {
 
     public bool $showResetConfirmation = false;
 
+    public bool $showRestartConfirmation = false;
+
     #[Computed]
     public function schedule(): UserSchedule
     {
@@ -33,6 +36,12 @@ new #[Title('Schedule')] class extends Component {
     public function trainingMaxes(): TrainingMaxes
     {
         return new TrainingMaxes(auth()->user());
+    }
+
+    #[Computed]
+    public function clock(): UserClock
+    {
+        return new UserClock(auth()->user());
     }
 
     #[Computed]
@@ -114,6 +123,20 @@ new #[Title('Schedule')] class extends Component {
     }
 
     /**
+     * Starts the 3-week rotation again from week 1 this week.
+     */
+    public function restartProgramme(): void
+    {
+        $user = auth()->user();
+        $user->update(['programme_started_on' => $this->clock->today()->toDateString()]);
+
+        unset($this->schedule);
+        $this->showRestartConfirmation = false;
+
+        $this->dispatch('celebrate', message: 'Programme restarted — this is week 1.');
+    }
+
+    /**
      * Removes all of the user's changes so they follow the shared programme again.
      */
     public function resetToProgramme(): void
@@ -136,9 +159,10 @@ new #[Title('Schedule')] class extends Component {
 
 <div class="af-stagger flex flex-col gap-6">
     @php
-        $currentRotationWeek = ((int) now()->format('W') % 3) + 1;
+        $localToday = $this->clock->today();
+        $currentRotationWeek = $this->schedule->rotationWeekFor($localToday);
         $currentRotation = $this->rotations->firstWhere('week', $currentRotationWeek);
-        $todayName = now()->format('l');
+        $todayName = $localToday->format('l');
         $rotationStyles = [
             1 => 'from-rose-600 to-orange-600',
             2 => 'from-sky-600 to-indigo-600',
@@ -148,6 +172,7 @@ new #[Title('Schedule')] class extends Component {
 
     <x-ui.page-header icon="calendar-days" eyebrow="Plan" title="Programme Schedule" subtitle="3-week rotating programme. Each week has a different intensity.">
         <x-slot:actions>
+            <flux:button variant="ghost" icon="arrow-path" wire:click="$set('showRestartConfirmation', true)">Restart from week 1</flux:button>
             @if($this->schedule->hasCustomisations())
                 <flux:button variant="ghost" icon="arrow-uturn-left" wire:click="$set('showResetConfirmation', true)">Reset to programme</flux:button>
             @endif
@@ -276,7 +301,7 @@ new #[Title('Schedule')] class extends Component {
                                                     $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $currentRotation);
                                                 @endphp
                                                 @if($targetWeight !== null)
-                                                    <span class="text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" title="This week's target: {{ $currentRotation->weight_percent }}% of your 1RM">{{ \App\Services\OneRepMax::formatLbs($targetWeight) }} lbs</span>
+                                                    <span class="text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" title="This week's target: {{ $currentRotation->weight_percent }}% of your 1RM">{{ auth()->user()->weightUnit()->format((float) $targetWeight) }}</span>
                                                 @elseif($currentRotation && $this->trainingMaxes->isLoaded($ex))
                                                     <span class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $currentRotation->weight_percent }}% 1RM · <flux:link :href="route('settings.training-maxes')" wire:navigate class="text-xs">Set your max</flux:link></span>
                                                 @else
@@ -301,6 +326,21 @@ new #[Title('Schedule')] class extends Component {
             </flux:card>
         @endforeach
     </div>
+
+    <flux:modal wire:model="showRestartConfirmation" class="w-full max-w-md">
+        <div class="space-y-5">
+            <div>
+                <flux:heading size="lg">Restart the programme from week 1?</flux:heading>
+                <flux:text class="mt-2">This week becomes week 1 ({{ $this->rotations->firstWhere('week', 1)?->program }}) of the 3-week rotation. Your logged workouts and schedule changes are kept.</flux:text>
+            </div>
+            <div class="flex gap-2">
+                <flux:modal.close>
+                    <flux:button variant="ghost" class="flex-1">Cancel</flux:button>
+                </flux:modal.close>
+                <flux:button variant="primary" icon="arrow-path" class="flex-1" wire:click="restartProgramme">Restart</flux:button>
+            </div>
+        </div>
+    </flux:modal>
 
     <flux:modal wire:model="showResetConfirmation" class="w-full max-w-md">
         <div class="space-y-5">
