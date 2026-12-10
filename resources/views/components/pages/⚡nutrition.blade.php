@@ -2,8 +2,10 @@
 
 use App\Models\MealItem;
 use App\Models\Consumed;
-use App\Services\MacroCalculator;
-use Illuminate\Support\Carbon;
+use App\Services\DailyIntake;
+use App\Services\MacroTargets;
+use App\Services\UserClock;
+use Carbon\CarbonImmutable;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Validate;
@@ -38,23 +40,18 @@ new #[Title('Nutrition')] class extends Component {
     public function macroGoals(): array
     {
         $user = auth()->user();
+        $targets = app(MacroTargets::class)->for($user);
 
-        if (! $user->body_weight_lbs || ! $user->fitness_goal) {
-            return ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null, 'goal' => null];
+        if (! $targets) {
+            return ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null, 'goal' => null, 'weight_lbs' => null, 'weight_source' => null];
         }
 
-        $calc = new MacroCalculator;
-        $calc->setWeightLbs($user->body_weight_lbs);
-        $calc->setGoal($user->fitness_goal);
-        $calc->findMacros();
+        return [...$targets, 'goal' => $user->fitness_goal];
+    }
 
-        return [
-            'carbs' => round($calc->getCarbs()),
-            'protein' => round($calc->getProtein()),
-            'fat' => round($calc->getFat()),
-            'calories' => round($calc->getCalories()),
-            'goal' => $user->fitness_goal,
-        ];
+    private function today(): CarbonImmutable
+    {
+        return (new UserClock(auth()->user()))->today();
     }
 
     #[Computed]
@@ -157,37 +154,13 @@ new #[Title('Nutrition')] class extends Component {
     #[Computed]
     public function todayConsumed()
     {
-        return Consumed::query()
-            ->join('meal_items', 'consumeds.meal_item_id', '=', 'meal_items.id')
-            ->where('consumeds.user_id', auth()->id())
-            ->whereDate('consumeds.created_at', Carbon::today())
-            ->selectRaw('
-                meal_items.id AS meal_item_id,
-                meal_items.name,
-                SUM(consumeds.quantity) AS quantity,
-                SUM(consumeds.quantity * meal_items.carbs) AS carbs,
-                SUM(consumeds.quantity * meal_items.protein) AS protein,
-                SUM(consumeds.quantity * meal_items.fat) AS fat,
-                SUM(consumeds.quantity * meal_items.calories) AS calories
-            ')
-            ->groupBy('meal_items.id', 'meal_items.name')
-            ->get();
+        return app(DailyIntake::class)->itemsFor(auth()->user(), $this->today());
     }
 
     #[Computed]
     public function todayTotals(): object
     {
-        return Consumed::query()
-            ->join('meal_items', 'consumeds.meal_item_id', '=', 'meal_items.id')
-            ->where('consumeds.user_id', auth()->id())
-            ->whereDate('consumeds.created_at', Carbon::today())
-            ->selectRaw('
-                COALESCE(SUM(consumeds.quantity * meal_items.carbs), 0) AS carbs,
-                COALESCE(SUM(consumeds.quantity * meal_items.protein), 0) AS protein,
-                COALESCE(SUM(consumeds.quantity * meal_items.fat), 0) AS fat,
-                COALESCE(SUM(consumeds.quantity * meal_items.calories), 0) AS calories
-            ')
-            ->first();
+        return app(DailyIntake::class)->totalsFor(auth()->user(), $this->today());
     }
 
     #[Computed]
@@ -249,11 +222,7 @@ new #[Title('Nutrition')] class extends Component {
      */
     public function removeConsumed(int $mealItemId): void
     {
-        Consumed::query()
-            ->where('user_id', auth()->id())
-            ->where('meal_item_id', $mealItemId)
-            ->whereDate('created_at', Carbon::today())
-            ->delete();
+        app(DailyIntake::class)->removeItem(auth()->user(), $this->today(), $mealItemId);
 
         $this->quickAddSuccess = false;
         unset($this->todayConsumed, $this->todayTotals, $this->remainingMacros, $this->catalogData);
@@ -284,7 +253,15 @@ new #[Title('Nutrition')] class extends Component {
         <flux:card class="!rounded-2xl">
             <div class="mb-5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <flux:heading size="lg" level="2">Daily Targets — {{ $goals['goal'] }}</flux:heading>
-                <flux:text class="text-sm">Based on your profile settings</flux:text>
+                <flux:text class="text-sm">
+                    Based on {{ rtrim(rtrim(number_format($goals['weight_lbs'], 1), '0'), '.') }} lbs
+                    ({{ match ($goals['weight_source']) {
+                        \App\Services\MacroTargets::SOURCE_AVERAGE => '7-day average of your weigh-ins',
+                        \App\Services\MacroTargets::SOURCE_LATEST => 'your latest weigh-in',
+                        default => 'your profile weight',
+                    } }})
+                    · <flux:link :href="route('weight')" wire:navigate>Weight</flux:link>
+                </flux:text>
             </div>
             <div class="grid grid-cols-2 gap-6 sm:grid-cols-4">
                 @foreach($macroMeta as $key => $meta)
