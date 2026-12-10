@@ -148,6 +148,7 @@ new #[Title('Dashboard')] class extends Component {
     $hour = $localNow->hour;
     $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
     $firstName = \Illuminate\Support\Str::before(auth()->user()->name, ' ');
+    $unit = auth()->user()->weightUnit();
     $today = $this->todaySchedule;
     $tomorrow = $this->tomorrowSchedule;
     $goals = $this->macroGoals;
@@ -354,7 +355,7 @@ new #[Title('Dashboard')] class extends Component {
                     <li class="rounded-xl border p-4 {{ $pb['lbs'] ? 'border-amber-200 bg-linear-to-br from-amber-50 to-white dark:border-amber-400/20 dark:from-amber-400/10 dark:to-transparent' : 'border-zinc-200 dark:border-white/10' }}">
                         <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ $pb['name'] }}</p>
                         @if($pb['lbs'])
-                            <p class="mt-1 text-2xl font-bold tabular-nums">{{ $pb['lbs'] }} <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">lbs</span></p>
+                            <p class="mt-1 text-2xl font-bold tabular-nums">{{ $unit->number((float) $pb['lbs']) }} <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">{{ $unit->label() }}</span></p>
                         @else
                             <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">No data yet</p>
                         @endif
@@ -421,7 +422,7 @@ new #[Title('Dashboard')] class extends Component {
                         <div class="relative min-w-0 flex-1">
                             <p class="font-medium {{ $achievement->unlocked ? 'text-emerald-800 dark:text-emerald-300' : '' }}">{{ $achievement->name }}</p>
                             <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ $achievement->details }}</p>
-                            <p class="text-xs text-zinc-500 dark:text-zinc-400">PB: {{ $achievement->pb ?? '–' }} / {{ $achievement->satisfied_by_amount }} lbs</p>
+                            <p class="text-xs text-zinc-500 dark:text-zinc-400">PB: {{ $achievement->pb !== null ? $unit->number((float) $achievement->pb) : '–' }} / {{ $unit->format($achievement->satisfied_by_amount) }}</p>
                             @unless($achievement->unlocked)
                                 <x-ui.progress-bar :percent="$achievement->percent" color="bg-violet-500" height="h-1.5" class="mt-2" :label="$achievement->name.' progress'" />
                             @endunless
@@ -465,13 +466,13 @@ new #[Title('Dashboard')] class extends Component {
 
                     <div class="mt-3">
                         @if($achievement->unlocked)
-                            <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ $achievement->pb }} / {{ $achievement->satisfied_by_amount }} lbs — Completed!</p>
+                            <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ $unit->number((float) $achievement->pb) }} / {{ $unit->format($achievement->satisfied_by_amount) }} — Completed!</p>
                         @elseif($achievement->not_started)
                             <p class="text-sm text-zinc-500 dark:text-zinc-400">Not started</p>
                             <x-ui.progress-bar :percent="0" class="mt-1.5" :label="$achievement->name.' progress'" />
                         @else
                             <div class="flex items-baseline justify-between">
-                                <p class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ $achievement->pb }} / {{ $achievement->satisfied_by_amount }} lbs</p>
+                                <p class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ $unit->number((float) $achievement->pb) }} / {{ $unit->format($achievement->satisfied_by_amount) }}</p>
                                 <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $achievement->percent }}%</p>
                             </div>
                             <x-ui.progress-bar :percent="$achievement->percent" :color="$barColor" class="mt-1.5" :label="$achievement->name.' progress'" />
