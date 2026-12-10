@@ -3,7 +3,9 @@
 namespace App\Livewire\Settings;
 
 use App\Concerns\ProfileValidationRules;
+use App\Services\UserClock;
 use App\Services\WeightUnit;
+use DateTimeZone;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
@@ -32,6 +34,8 @@ class Profile extends Component
 
     public string $weightUnit = WeightUnit::LBS;
 
+    public string $timezone = UserClock::DEFAULT_TIMEZONE;
+
     /**
      * Mount the component.
      */
@@ -44,6 +48,7 @@ class Profile extends Component
         $this->fitnessGoal = $user->fitness_goal ?? '';
         $this->weightUnit = $user->weightUnit()->unit;
         $this->bodyWeightLbs = $user->body_weight_lbs ? $user->weightUnit()->fromLbs($user->body_weight_lbs) : null;
+        $this->timezone = $user->timezone ?? UserClock::DEFAULT_TIMEZONE;
     }
 
     /**
@@ -75,6 +80,7 @@ class Profile extends Component
                 'fitnessGoal' => ['nullable', 'string', 'in:Bulking,Maintaining,Cutting'],
                 'weightUnit' => ['required', Rule::in(WeightUnit::UNITS)],
                 'bodyWeightLbs' => ['nullable', 'numeric', 'min:'.$this->unit()->fromLbs(50), 'max:'.$this->unit()->fromLbs(1000)],
+                'timezone' => ['required', 'string', Rule::in(DateTimeZone::listIdentifiers())],
             ]
         ));
 
@@ -87,6 +93,7 @@ class Profile extends Component
             'fitness_goal' => $validated['fitnessGoal'] ?? null,
             'weight_unit' => $unit->unit,
             'body_weight_lbs' => isset($validated['bodyWeightLbs']) ? $unit->toLbs((float) $validated['bodyWeightLbs']) : null,
+            'timezone' => $validated['timezone'],
         ]);
 
         if ($user->isDirty('email')) {
