@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Rotation;
 use App\Models\User;
 use App\Models\Workout;
+use App\Services\UserClock;
 use App\Services\UserSchedule;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -38,14 +38,11 @@ class UpcomingWorkouts extends Controller
         }
 
         // At this point the user is authenticated, we can return the upcoming scheduled workouts for this user for today.
-        $date = now();
+        $date = (new UserClock($user))->now();
 
         $dayName = $date->format('l');
-        $weekNumber = (int) $date->format('W');
-        $rotationWeek = ($weekNumber % 3) + 1;
-
-        $rotation = Rotation::where('week', $rotationWeek)->first();
         $schedule = new UserSchedule($user);
+        $rotation = $schedule->rotationFor($date);
 
         if (! $schedule->sessionKeyFor($dayName)) {
             return response()->json([
@@ -64,6 +61,7 @@ class UpcomingWorkouts extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
             ],
+            'unit' => $user->weightUnit()->unit,
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -81,12 +79,10 @@ class UpcomingWorkouts extends Controller
                 continue;
             }
 
-            $nextRotationWeek = ((int) $nextDate->format('W') % 3) + 1;
-
             return [
                 'date' => $nextDate->format('Y-m-d'),
                 'day' => $nextDate->format('l'),
-                'rotation' => Rotation::where('week', $nextRotationWeek)->first(),
+                'rotation' => $schedule->rotationFor($nextDate),
                 'upcomingWorkouts' => $this->workoutsFor($schedule, $nextDate->format('l')),
             ];
         }
