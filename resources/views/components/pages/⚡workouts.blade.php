@@ -2,6 +2,7 @@
 
 use App\Models\Workout;
 use App\Models\CompletedWorkout;
+use App\Services\UserClock;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Validate;
@@ -22,6 +23,12 @@ new #[Title('Workouts')] class extends Component {
     public float $weight = 0;
 
     public bool $showSuccess = false;
+
+    #[Computed]
+    public function clock(): UserClock
+    {
+        return new UserClock(auth()->user());
+    }
 
     #[Computed]
     public function availableExercises()
@@ -162,11 +169,12 @@ new #[Title('Workouts')] class extends Component {
                 <x-ui.empty-state icon="bolt" title="No workouts logged yet. Get after it!" description="Your training history will appear here as soon as you log your first set." />
             @else
                 <div class="space-y-5">
-                    @foreach($this->recentWorkouts->groupBy(fn ($workout) => $workout->created_at->toDateString()) as $date => $workouts)
-                        @php $day = \Illuminate\Support\Carbon::parse($date); @endphp
+                    @php $localToday = $this->clock->today(); @endphp
+                    @foreach($this->recentWorkouts->groupBy(fn ($workout) => $this->clock->local($workout->created_at)->toDateString()) as $date => $workouts)
+                        @php $day = \Carbon\CarbonImmutable::parse($date, $this->clock->timezone()); @endphp
                         <section aria-label="{{ $day->format('l j F') }}">
                             <h3 class="mb-2 text-xs font-semibold uppercase tracking-widest text-zinc-600 dark:text-zinc-400">
-                                {{ $day->isToday() ? 'Today' : ($day->isYesterday() ? 'Yesterday' : $day->format('D j M')) }}
+                                {{ $day->isSameDay($localToday) ? 'Today' : ($day->isSameDay($localToday->subDay()) ? 'Yesterday' : $day->format('D j M')) }}
                             </h3>
                             <ul class="space-y-2">
                                 @foreach($workouts as $workout)
@@ -180,7 +188,7 @@ new #[Title('Workouts')] class extends Component {
                                                 {{ $workout->sets }} sets × {{ $workout->reps }} reps · <span class="font-semibold text-zinc-900 dark:text-white">{{ $workout->weight }} lbs</span>
                                             </p>
                                         </div>
-                                        <span class="hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400">{{ $workout->created_at->format('d M') }}</span>
+                                        <span class="hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400">{{ $this->clock->local($workout->created_at)->format('d M') }}</span>
                                         <flux:button
                                             wire:click="deleteWorkout({{ $workout->id }})"
                                             wire:confirm="Remove this workout entry?"

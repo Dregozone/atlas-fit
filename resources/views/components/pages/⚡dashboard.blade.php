@@ -1,12 +1,14 @@
 <?php
 
-use App\Models\Rotation;
 use App\Models\Consumed;
 use App\Models\Achievement;
 use App\Models\CompletedWorkout;
-use App\Services\MacroCalculator;
+use App\Services\DailyIntake;
+use App\Services\MacroTargets;
+use App\Services\PersonalBests;
+use App\Services\UserClock;
 use App\Services\UserSchedule;
-use Illuminate\Support\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -34,25 +36,28 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     #[Computed]
+    public function clock(): UserClock
+    {
+        return new UserClock(auth()->user());
+    }
+
+    #[Computed]
     public function todaySchedule(): array
     {
-        return $this->buildDaySchedule(Carbon::now());
+        return $this->buildDaySchedule($this->clock->now());
     }
 
     #[Computed]
     public function tomorrowSchedule(): array
     {
-        return $this->buildDaySchedule(Carbon::now()->addDay());
+        return $this->buildDaySchedule($this->clock->now()->addDay());
     }
 
-    private function buildDaySchedule(Carbon $date): array
+    private function buildDaySchedule(CarbonInterface $date): array
     {
         $dayName = $date->format('l');
-        $weekNumber = (int) $date->format('W');
-        $rotationWeek = ($weekNumber % 3) + 1;
-
-        $rotation = Rotation::where('week', $rotationWeek)->first();
         $schedule = new UserSchedule(auth()->user());
+        $rotation = $schedule->rotationFor($date);
 
         if (! $schedule->sessionKeyFor($dayName)) {
             return [
@@ -82,74 +87,26 @@ new #[Title('Dashboard')] class extends Component {
     #[Computed]
     public function personalBests(): array
     {
-        // Display name => equipment name as stored against logged workouts.
-        $benchmarkLifts = [
-            'Overhead press' => '(Ben.) Overhead press',
-            'Bench press' => '(Ben.) Bench press',
-            'Squat' => '(Ben.) Squat',
-            'Deadlift' => '(Ben.) Deadlift',
-        ];
-
-        $pbs = CompletedWorkout::where('user_id', auth()->id())
-            ->where('is_deleted', false)
-            ->whereIn('equipment', $benchmarkLifts)
-            ->selectRaw('MAX(weight) AS lbs, equipment')
-            ->groupBy('equipment')
-            ->pluck('lbs', 'equipment')
-            ->toArray();
-
-        return array_map(fn (string $name, string $equipment) => [
-            'name' => $name,
-            'lbs' => $pbs[$equipment] ?? null,
-        ], array_keys($benchmarkLifts), $benchmarkLifts);
+        return app(PersonalBests::class)->benchmarksFor(auth()->user());
     }
 
     #[Computed]
     public function macroGoals(): array
     {
-        $user = auth()->user();
-
-        if (! $user->body_weight_lbs || ! $user->fitness_goal) {
-            return ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null];
-        }
-
-        $calc = new MacroCalculator;
-        $calc->setWeightLbs($user->body_weight_lbs);
-        $calc->setGoal($user->fitness_goal);
-        $calc->findMacros();
-
-        return [
-            'carbs' => round($calc->getCarbs()),
-            'protein' => round($calc->getProtein()),
-            'fat' => round($calc->getFat()),
-            'calories' => round($calc->getCalories()),
-        ];
+        return app(MacroTargets::class)->for(auth()->user())
+            ?? ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null];
     }
 
     #[Computed]
     public function macrosUsedToday(): object
     {
-        return Consumed::query()
-            ->join('meal_items', 'consumeds.meal_item_id', '=', 'meal_items.id')
-            ->where('consumeds.user_id', auth()->id())
-            ->whereDate('consumeds.created_at', Carbon::today())
-            ->selectRaw('
-                COALESCE(SUM(consumeds.quantity * meal_items.carbs), 0) AS carbs,
-                COALESCE(SUM(consumeds.quantity * meal_items.protein), 0) AS protein,
-                COALESCE(SUM(consumeds.quantity * meal_items.fat), 0) AS fat,
-                COALESCE(SUM(consumeds.quantity * meal_items.calories), 0) AS calories
-            ')
-            ->first();
+        return app(DailyIntake::class)->totalsFor(auth()->user(), $this->clock->today());
     }
 
     #[Computed]
     public function achievements(): Collection
     {
-        $personalBests = CompletedWorkout::where('user_id', auth()->id())
-            ->where('is_deleted', false)
-            ->selectRaw('MAX(weight) AS pb, equipment')
-            ->groupBy('equipment')
-            ->pluck('pb', 'equipment');
+        $personalBests = app(PersonalBests::class)->maxWeights(auth()->user());
 
         return Achievement::orderBy('satisfied_by_item')
             ->orderBy('satisfied_by_amount')
@@ -187,7 +144,8 @@ new #[Title('Dashboard')] class extends Component {
 
 <div class="af-stagger flex flex-col gap-6">
 @php
-    $hour = now()->hour;
+    $localNow = $this->clock->now();
+    $hour = $localNow->hour;
     $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
     $firstName = \Illuminate\Support\Str::before(auth()->user()->name, ' ');
     $today = $this->todaySchedule;
@@ -227,7 +185,7 @@ new #[Title('Dashboard')] class extends Component {
         <div class="af-hero absolute inset-0 opacity-90" aria-hidden="true"></div>
         <div class="relative grid gap-8 lg:grid-cols-[1fr_auto] lg:items-center">
             <div>
-                <p class="text-sm font-medium text-emerald-300">{{ now()->format('l, j F') }}</p>
+                <p class="text-sm font-medium text-emerald-300">{{ $localNow->format('l, j F') }}</p>
                 <h1 id="dashboard-greeting" class="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">
                     {{ $greeting }}, <span class="af-gradient-text">{{ $firstName }}</span>
                 </h1>

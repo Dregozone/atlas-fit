@@ -2,6 +2,7 @@
 
 use App\Models\BodyWeight;
 use App\Models\BodyWeightGoal;
+use App\Services\UserClock;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -52,6 +53,12 @@ new #[Title('Weight Tracking')] class extends Component {
     }
 
     #[Computed]
+    public function clock(): UserClock
+    {
+        return new UserClock(auth()->user());
+    }
+
+    #[Computed]
     public function recentWeights()
     {
         return BodyWeight::where('user_id', auth()->id())
@@ -84,7 +91,8 @@ new #[Title('Weight Tracking')] class extends Component {
             ];
         }
 
-        $daysRemaining = (int) Carbon::now()->diffInDays(Carbon::parse($goal->milestone_date), false);
+        $timezone = $this->clock->timezone();
+        $daysRemaining = (int) Carbon::now($timezone)->diffInDays(Carbon::parse(Carbon::parse($goal->milestone_date)->toDateString(), $timezone), false);
 
         // Measure the remaining distance from the most recent weigh-in, falling back to the start weight.
         $latestWeight = (float) ($this->recentWeights->first()?->weight_in_lbs ?? $goal->start_weight);
@@ -134,17 +142,15 @@ new #[Title('Weight Tracking')] class extends Component {
     {
         return BodyWeight::query()
             ->where('user_id', auth()->id())
-            ->selectRaw('DATE(created_at) as entry_date')
-            ->selectRaw('AVG(weight_in_lbs) as average_weight')
-            ->selectRaw('COUNT(*) as entry_count')
-            ->groupBy('entry_date')
-            ->orderBy('entry_date')
-            ->get()
-            ->map(fn (BodyWeight $entry) => [
-                'date' => Carbon::parse($entry->entry_date)->toDateString(),
-                'weight' => round((float) $entry->average_weight, 1),
-                'entries' => (int) $entry->entry_count,
+            ->orderBy('created_at')
+            ->get(['weight_in_lbs', 'created_at'])
+            ->groupBy(fn (BodyWeight $entry) => $this->clock->local($entry->created_at)->toDateString())
+            ->map(fn (Collection $entries, string $date) => [
+                'date' => $date,
+                'weight' => round((float) $entries->avg('weight_in_lbs'), 1),
+                'entries' => $entries->count(),
             ])
+            ->sortKeys()
             ->values();
     }
 
@@ -311,7 +317,7 @@ new #[Title('Weight Tracking')] class extends Component {
         }
 
         $firstDate = $start?->toDateString() ?? $points[0]['date'];
-        $today = Carbon::today()->toDateString();
+        $today = Carbon::now($this->clock->timezone())->toDateString();
 
         if ($points[0]['date'] > $firstDate) {
             array_unshift($points, $this->emptyChartPoint($firstDate));
@@ -412,7 +418,7 @@ new #[Title('Weight Tracking')] class extends Component {
 
     private function chartRanges(): array
     {
-        $referenceNow = Carbon::now();
+        $referenceNow = Carbon::now($this->clock->timezone());
 
         return [
             '1m' => [
@@ -542,7 +548,7 @@ new #[Title('Weight Tracking')] class extends Component {
             return ['status' => 'ok', 'message' => ''];
         }
 
-        $lastDate = $lastEntry->created_at->format('j M Y');
+        $lastDate = $this->clock->local($lastEntry->created_at)->format('j M Y');
         $isRecent = $lastEntry->created_at->greaterThanOrEqualTo(now()->subDays(self::BLOCK_LOOKBACK_DAYS));
 
         if ($percent > self::BLOCK_CHANGE_PERCENT && $isRecent) {
@@ -904,7 +910,7 @@ new #[Title('Weight Tracking')] class extends Component {
                         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-xs font-semibold text-zinc-600 dark:bg-white/10 dark:text-zinc-300" aria-hidden="true">{{ $i + 1 }}</span>
                         <div class="min-w-0 flex-1">
                             <p class="font-semibold tabular-nums">{{ round($entry->weight_in_lbs, 1) }} lbs</p>
-                            <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $entry->created_at->format('d M Y') }}</p>
+                            <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $this->clock->local($entry->created_at)->format('d M Y') }}</p>
                         </div>
                         @if($change !== null)
                             <flux:badge size="sm" color="{{ $change < 0 ? 'green' : ($change > 0 ? 'red' : 'zinc') }}">
@@ -914,8 +920,8 @@ new #[Title('Weight Tracking')] class extends Component {
                             <span class="text-zinc-500 dark:text-zinc-400" aria-label="No previous entry">—</span>
                         @endif
                         <div class="flex shrink-0 items-center">
-                            <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="editWeight({{ $entry->id }})" aria-label="Edit weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $entry->created_at->format('d M Y') }}" />
-                            <flux:button size="sm" variant="ghost" icon="trash" wire:click="confirmDeleteWeight({{ $entry->id }})" aria-label="Delete weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $entry->created_at->format('d M Y') }}" />
+                            <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="editWeight({{ $entry->id }})" aria-label="Edit weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $this->clock->local($entry->created_at)->format('d M Y') }}" />
+                            <flux:button size="sm" variant="ghost" icon="trash" wire:click="confirmDeleteWeight({{ $entry->id }})" aria-label="Delete weigh-in of {{ round($entry->weight_in_lbs, 1) }} lbs on {{ $this->clock->local($entry->created_at)->format('d M Y') }}" />
                         </div>
                     </li>
                 @endforeach

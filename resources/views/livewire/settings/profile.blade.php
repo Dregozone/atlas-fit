@@ -48,10 +48,21 @@
             </flux:field>
 
             <flux:field>
-                <flux:label>Body Weight (lbs)</flux:label>
+                <flux:label>Starting Body Weight (lbs)</flux:label>
                 <flux:input wire:model="bodyWeightLbs" type="number" min="50" max="1000" step="0.1" placeholder="e.g. 185" />
-                <flux:description>Used with your fitness goal to calculate protein, carb, and fat targets.</flux:description>
+                <flux:description>Used with your fitness goal to calculate protein, carb, and fat targets until you log weigh-ins. After that, your targets follow the 7-day average of your weigh-ins.</flux:description>
                 <flux:error name="bodyWeightLbs" />
+            </flux:field>
+
+            <flux:field>
+                <flux:label>Timezone</flux:label>
+                <flux:select wire:model="timezone" variant="listbox" searchable placeholder="Europe/London">
+                    @foreach (\DateTimeZone::listIdentifiers() as $identifier)
+                        <flux:select.option value="{{ $identifier }}">{{ str_replace('_', ' ', $identifier) }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+                <flux:description>Decides when your day starts: today's workout, food diary and weigh-in days.</flux:description>
+                <flux:error name="timezone" />
             </flux:field>
 
             <div class="flex items-center gap-4">
