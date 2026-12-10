@@ -163,7 +163,9 @@ test('dashboard personal bests and achievements are shown in kg', function () {
 
     $this->get(route('dashboard'))
         ->assertOk()
-        ->assertSee('100 <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">kg</span>', false)
+        // Personal bests are the best estimated 1RM: 100 kg x 5 is about 117 kg.
+        ->assertSee('117 <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">kg</span>', false)
+        ->assertSee('100 × 5')
         ->assertSee('100 / 102.1 kg');
 });
 

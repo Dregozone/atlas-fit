@@ -96,6 +96,14 @@ class User extends Authenticatable
     }
 
     /**
+     * The user's one-rep maxes, one per exercise.
+     */
+    public function trainingMaxes(): HasMany
+    {
+        return $this->hasMany(TrainingMax::class);
+    }
+
+    /**
      * Weekdays where the user trains a different session, or rests, instead of following the programme.
      */
     public function scheduleDays(): HasMany
