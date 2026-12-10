@@ -6,6 +6,7 @@ use App\Models\CompletedWorkout;
 use App\Services\DailyIntake;
 use App\Services\MacroTargets;
 use App\Services\PersonalBests;
+use App\Services\TrainingMaxes;
 use App\Services\UserClock;
 use App\Services\UserSchedule;
 use Carbon\CarbonInterface;
@@ -85,9 +86,18 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     #[Computed]
+    public function trainingMaxes(): TrainingMaxes
+    {
+        return new TrainingMaxes(auth()->user());
+    }
+
+    /**
+     * The best estimated 1RM for each benchmark lift, with the set it came from.
+     */
+    #[Computed]
     public function personalBests(): array
     {
-        return app(PersonalBests::class)->benchmarksFor(auth()->user());
+        return $this->trainingMaxes->benchmarkBests();
     }
 
     #[Computed]
@@ -291,8 +301,16 @@ new #[Title('Dashboard')] class extends Component {
                                                     <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $today['rotation']->sets }} sets × {{ $today['rotation']->reps }} reps</p>
                                                 @endif
                                             </div>
-                                            @if($ex->weight_1rm)
-                                                <flux:badge size="sm" color="zinc">{{ $ex->weight_1rm }}% 1RM</flux:badge>
+                                            @if($today['rotation'] && $this->trainingMaxes->isLoaded($ex))
+                                                @php $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $today['rotation']); @endphp
+                                                @if($targetWeight !== null)
+                                                    <flux:badge size="sm" color="emerald" data-test="target-weight">{{ $unit->format((float) $targetWeight) }}</flux:badge>
+                                                @else
+                                                    <span class="flex shrink-0 flex-col items-end text-xs">
+                                                        <span class="tabular-nums text-zinc-600 dark:text-zinc-400">{{ $today['rotation']->weight_percent }}% 1RM</span>
+                                                        <flux:link :href="route('settings.training-maxes')" wire:navigate class="text-xs">Set your max</flux:link>
+                                                    </span>
+                                                @endif
                                             @endif
                                         </li>
                                     @endforeach
@@ -332,7 +350,10 @@ new #[Title('Dashboard')] class extends Component {
             @else
                 <ul class="flex flex-wrap gap-2">
                     @foreach(collect($tomorrow['primary_exercises'])->concat($tomorrow['secondary_exercises']) as $ex)
-                        <li class="rounded-full border border-zinc-200 px-3 py-1 text-sm dark:border-white/10">{{ $ex->equipment }}</li>
+                        @php $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $tomorrow['rotation']); @endphp
+                        <li class="rounded-full border border-zinc-200 px-3 py-1 text-sm dark:border-white/10">
+                            {{ $ex->equipment }}@if($targetWeight !== null)<span class="text-zinc-500 dark:text-zinc-400"> · {{ $unit->format((float) $targetWeight) }}</span>@endif
+                        </li>
                     @endforeach
                 </ul>
                 <div class="mt-5">
@@ -352,10 +373,11 @@ new #[Title('Dashboard')] class extends Component {
             </div>
             <ul class="grid grid-cols-2 gap-3">
                 @foreach($this->personalBests as $pb)
-                    <li class="rounded-xl border p-4 {{ $pb['lbs'] ? 'border-amber-200 bg-linear-to-br from-amber-50 to-white dark:border-amber-400/20 dark:from-amber-400/10 dark:to-transparent' : 'border-zinc-200 dark:border-white/10' }}">
+                    <li class="rounded-xl border p-4 {{ $pb['e1rm'] ? 'border-amber-200 bg-linear-to-br from-amber-50 to-white dark:border-amber-400/20 dark:from-amber-400/10 dark:to-transparent' : 'border-zinc-200 dark:border-white/10' }}">
                         <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ $pb['name'] }}</p>
-                        @if($pb['lbs'])
-                            <p class="mt-1 text-2xl font-bold tabular-nums">{{ $unit->number((float) $pb['lbs']) }} <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">{{ $unit->label() }}</span></p>
+                        @if($pb['e1rm'])
+                            <p class="mt-1 text-2xl font-bold tabular-nums"><span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">e1RM</span> {{ $unit->number((float) $pb['e1rm'], 0) }} <span class="text-sm font-medium text-zinc-500 dark:text-zinc-400">{{ $unit->label() }}</span></p>
+                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $unit->number((float) $pb['lbs']) }} × {{ $pb['reps'] }}</p>
                         @else
                             <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">No data yet</p>
                         @endif

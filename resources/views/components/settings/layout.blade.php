@@ -4,6 +4,7 @@
             <flux:navlist.item icon="user-circle" :href="route('profile.edit')" :current="request()->routeIs('profile.edit')" wire:navigate>{{ __('Profile') }}</flux:navlist.item>
             <flux:navlist.item icon="shield-check" :href="route('security.edit')" :current="request()->routeIs('security.edit')" wire:navigate>{{ __('Security') }}</flux:navlist.item>
             <flux:navlist.item icon="swatch" :href="route('appearance.edit')" :current="request()->routeIs('appearance.edit')" wire:navigate>{{ __('Appearance') }}</flux:navlist.item>
+            <flux:navlist.item icon="trophy" :href="route('settings.training-maxes')" :current="request()->routeIs('settings.training-maxes')" wire:navigate>{{ __('Training maxes') }}</flux:navlist.item>
             <flux:navlist.item icon="code-bracket" :href="route('settings.api')" :current="request()->routeIs('settings.api')" wire:navigate>{{ __('API') }}</flux:navlist.item>
         </flux:navlist>
     </div>

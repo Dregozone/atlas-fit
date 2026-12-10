@@ -17,6 +17,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('admin.schedule');
 
     Route::livewire('settings/api', 'pages.settings.api')->name('settings.api');
+    Route::livewire('settings/training-maxes', 'pages.settings.training-maxes')->name('settings.training-maxes');
 });
 
 require __DIR__.'/settings.php';

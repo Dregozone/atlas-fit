@@ -2,6 +2,8 @@
 
 use App\Models\Workout;
 use App\Models\CompletedWorkout;
+use App\Services\OneRepMax;
+use App\Services\TrainingMaxes;
 use App\Services\UserClock;
 use App\Services\WeightUnit;
 use Livewire\Attributes\Computed;
@@ -63,7 +65,7 @@ new #[Title('Workouts')] class extends Component {
             'weight' => 'required|numeric|min:0|max:'.$this->unit->fromLbs(self::MAX_WEIGHT_LBS),
         ]);
 
-        CompletedWorkout::create([
+        $loggedSet = CompletedWorkout::create([
             'user_id' => auth()->id(),
             'equipment' => $this->equipment,
             'sets' => $this->sets,
@@ -72,13 +74,44 @@ new #[Title('Workouts')] class extends Component {
             'is_deleted' => false,
         ]);
 
+        $newPersonalBest = $this->newPersonalBestMessage($loggedSet);
+
         $this->reset(['equipment', 'sets', 'reps', 'weight']);
         $this->sets = 3;
         $this->reps = 5;
         $this->showSuccess = true;
         unset($this->recentWorkouts);
 
-        $this->dispatch('celebrate', message: 'Workout logged — great work!');
+        if ($newPersonalBest) {
+            $this->dispatch('celebrate', message: $newPersonalBest, big: true);
+        } else {
+            $this->dispatch('celebrate', message: 'Workout logged — great work!');
+        }
+    }
+
+    /**
+     * Raises the user's training max if the set implies a higher one, and returns a celebration
+     * message when the set is a new best estimated 1RM for a benchmark lift.
+     */
+    private function newPersonalBestMessage(CompletedWorkout $loggedSet): ?string
+    {
+        $trainingMaxes = new TrainingMaxes(auth()->user());
+        $trainingMaxes->recordSet($loggedSet->equipment, (float) $loggedSet->weight, (int) $loggedSet->reps);
+
+        $liftName = array_search($loggedSet->equipment, TrainingMaxes::BENCHMARK_LIFTS, true);
+
+        if ($liftName === false || $loggedSet->weight <= 0) {
+            return null;
+        }
+
+        $estimate = OneRepMax::estimate((float) $loggedSet->weight, (int) $loggedSet->reps);
+        $previousBest = $trainingMaxes->bestEstimateFor($loggedSet->equipment, exceptCompletedWorkoutId: $loggedSet->id);
+
+        if ($previousBest && $previousBest['e1rm'] >= $estimate) {
+            return null;
+        }
+
+        return 'New PB: '.strtolower($liftName).' e1RM '.$this->unit->format($estimate, 0).'!';
     }
 
     public function deleteWorkout(int $id): void
