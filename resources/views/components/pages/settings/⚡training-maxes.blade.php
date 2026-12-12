@@ -112,7 +112,7 @@ new #[Title('Training maxes')] class extends Component
                     @endif
                     <flux:field wire:key="max-{{ $index }}">
                         <div class="flex items-center justify-between gap-2">
-                            <flux:label>{{ $isBenchmark ? str_replace('(Ben.) ', '', $row['equipment']) : $row['equipment'] }}</flux:label>
+                            <flux:label><x-ui.exercise-name :equipment="$row['equipment']" :info="false" /></flux:label>
                             @if ($stored?->isEstimated())
                                 <flux:badge size="sm" color="sky">Estimated</flux:badge>
                             @endif

@@ -104,6 +104,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Programme exercises the user has swapped for another exercise from the same muscle group.
+     */
+    public function workoutSubstitutions(): HasMany
+    {
+        return $this->hasMany(UserWorkoutSubstitution::class);
+    }
+
+    /**
      * Weekdays where the user trains a different session, or rests, instead of following the programme.
      */
     public function scheduleDays(): HasMany
