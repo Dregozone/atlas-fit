@@ -44,7 +44,10 @@ new #[Title('Workouts')] class extends Component {
     #[Computed]
     public function availableExercises()
     {
-        return Workout::orderBy('equipment')->pluck('equipment')->unique()->values();
+        return Workout::orderBy('is_alternative')->orderBy('id')->get()
+            ->unique('equipment')
+            ->sortBy(fn (Workout $workout) => $workout->displayName())
+            ->values();
     }
 
     #[Computed]
@@ -163,7 +166,9 @@ new #[Title('Workouts')] class extends Component {
                     <flux:label>Exercise</flux:label>
                     <flux:select variant="listbox" searchable wire:model="equipment" placeholder="Select an exercise...">
                         @foreach($this->availableExercises as $ex)
-                            <flux:select.option :value="$ex">{{ $ex }}</flux:select.option>
+                            <flux:select.option :value="$ex->equipment">
+                                <x-ui.exercise-name :workout="$ex" :info="false" />
+                            </flux:select.option>
                         @endforeach
                     </flux:select>
                     <flux:error name="equipment" />
@@ -242,7 +247,7 @@ new #[Title('Workouts')] class extends Component {
                                             <flux:icon.bolt variant="solid" class="size-5" />
                                         </div>
                                         <div class="min-w-0 flex-1">
-                                            <p class="truncate font-medium">{{ $workout->equipment }}</p>
+                                            <p class="font-medium"><x-ui.exercise-name :equipment="$workout->equipment" /></p>
                                             <p class="text-sm tabular-nums text-zinc-600 dark:text-zinc-400">
                                                 {{ $workout->sets }} sets × {{ $workout->reps }} reps · <span class="font-semibold text-zinc-900 dark:text-white">{{ $this->unit->format((float) $workout->weight) }}</span>
                                             </p>
@@ -254,7 +259,7 @@ new #[Title('Workouts')] class extends Component {
                                             variant="ghost"
                                             size="sm"
                                             icon="trash"
-                                            aria-label="Remove {{ $workout->equipment }} entry"
+                                            aria-label="Remove {{ \App\Models\Workout::nameFromEquipment($workout->equipment) }} entry"
                                         />
                                     </li>
                                 @endforeach
