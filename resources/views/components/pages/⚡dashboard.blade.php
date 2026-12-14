@@ -1,11 +1,10 @@
 <?php
 
 use App\Models\Consumed;
-use App\Models\Achievement;
 use App\Models\CompletedWorkout;
+use App\Services\AchievementProgress;
 use App\Services\DailyIntake;
 use App\Services\MacroTargets;
-use App\Services\PersonalBests;
 use App\Services\TrainingMaxes;
 use App\Services\UserClock;
 use App\Services\UserSchedule;
@@ -16,8 +15,6 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Dashboard')] class extends Component {
-
-    public bool $showAchievementsModal = false;
 
     /** True on the first visit after finishing onboarding, to welcome the user. */
     public bool $justOnboarded = false;
@@ -113,32 +110,13 @@ new #[Title('Dashboard')] class extends Component {
         return app(DailyIntake::class)->totalsFor(auth()->user(), $this->clock->today());
     }
 
+    /**
+     * Every achievement with the user's progress, closest to unlocking first.
+     */
     #[Computed]
     public function achievements(): Collection
     {
-        $personalBests = app(PersonalBests::class)->maxWeights(auth()->user());
-
-        return Achievement::orderBy('satisfied_by_item')
-            ->orderBy('satisfied_by_amount')
-            ->get()
-            ->map(function ($achievement) use ($personalBests) {
-                $pb = $personalBests[$achievement->satisfied_by_item] ?? null;
-                $target = (float) $achievement->satisfied_by_amount;
-                $unlocked = $pb !== null && $pb >= $target;
-                $percent = ($pb !== null && $target > 0)
-                    ? min(100, (int) round(($pb / $target) * 100))
-                    : 0;
-
-                return (object) [
-                    'name' => $achievement->name,
-                    'details' => $achievement->details,
-                    'satisfied_by_amount' => $target,
-                    'pb' => $pb,
-                    'unlocked' => $unlocked,
-                    'not_started' => $pb === null,
-                    'percent' => $percent,
-                ];
-            });
+        return app(AchievementProgress::class)->for(auth()->user());
     }
 
     #[Computed]
@@ -253,7 +231,7 @@ new #[Title('Dashboard')] class extends Component {
     <section class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Your stats">
         <x-ui.stat icon="bolt" tone="emerald" :value="number_format($this->stats['workouts_recorded'])" label="Workouts logged" :href="route('workouts')" wire:navigate />
         <x-ui.stat icon="fire" tone="amber" :value="number_format($this->stats['meal_items_recorded'])" label="Food entries logged" :href="route('nutrition')" wire:navigate />
-        <x-ui.stat icon="trophy" tone="violet" :value="$unlockedCount.' / '.$this->achievements->count()" label="Achievements unlocked" wire:click="$set('showAchievementsModal', true)" />
+        <x-ui.stat icon="trophy" tone="violet" :value="$unlockedCount.' / '.$this->achievements->count()" label="Achievements unlocked" :href="route('achievements')" wire:navigate />
         @if($goals['calories'])
             <x-ui.stat icon="chart-pie" tone="sky" :value="number_format($goals['calories'] - $used->calories)" label="Calories remaining today" :hint="$goals['calories'].' kcal daily target'" />
         @else
@@ -430,85 +408,16 @@ new #[Title('Dashboard')] class extends Component {
                     <flux:heading size="lg" level="2">Achievements</flux:heading>
                     <flux:badge size="sm" color="violet">{{ $unlockedCount }} / {{ $this->achievements->count() }}</flux:badge>
                 </div>
-                <flux:button size="sm" variant="ghost" icon-trailing="arrow-right" wire:click="$set('showAchievementsModal', true)">View progress</flux:button>
+                <flux:button size="sm" variant="ghost" icon-trailing="arrow-right" :href="route('achievements')" wire:navigate>See all</flux:button>
             </div>
-            <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                @foreach($this->achievements as $achievement)
-                    <li class="relative flex items-start gap-3 overflow-hidden rounded-xl border p-3 {{ $achievement->unlocked ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10' : 'border-zinc-200 dark:border-white/10' }}">
-                        @if($achievement->unlocked)
-                            <div class="af-shine pointer-events-none absolute inset-0" aria-hidden="true"></div>
-                        @endif
-                        <div class="relative flex size-10 shrink-0 items-center justify-center rounded-full {{ $achievement->unlocked ? 'bg-linear-to-br from-emerald-400 to-cyan-500 text-white shadow-md shadow-emerald-500/30' : 'bg-zinc-100 text-zinc-500 dark:bg-white/10 dark:text-zinc-400' }}" aria-hidden="true">
-                            <flux:icon :icon="$achievement->unlocked ? 'trophy' : 'lock-closed'" variant="solid" class="size-5" />
-                        </div>
-                        <div class="relative min-w-0 flex-1">
-                            <p class="font-medium {{ $achievement->unlocked ? 'text-emerald-800 dark:text-emerald-300' : '' }}">{{ $achievement->name }}</p>
-                            <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ $achievement->details }}</p>
-                            <p class="text-xs text-zinc-500 dark:text-zinc-400">PB: {{ $achievement->pb !== null ? $unit->number((float) $achievement->pb) : '–' }} / {{ $unit->format($achievement->satisfied_by_amount) }}</p>
-                            @unless($achievement->unlocked)
-                                <x-ui.progress-bar :percent="$achievement->percent" color="bg-violet-500" height="h-1.5" class="mt-2" :label="$achievement->name.' progress'" />
-                            @endunless
-                        </div>
-                    </li>
+            <flux:text class="mb-3 text-sm">Closest to unlocking</flux:text>
+            <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                @foreach($this->achievements->take(4) as $achievement)
+                    <x-ui.achievement-card :achievement="$achievement" :unit="$unit" wire:key="dashboard-achievement-{{ $achievement->id }}" />
                 @endforeach
             </ul>
         </flux:card>
     @endif
 
-    {{-- Achievements Modal --}}
-    <flux:modal wire:model="showAchievementsModal" class="w-full max-w-3xl">
-        <flux:heading size="lg" class="mb-1">Achievements</flux:heading>
-        <flux:subheading class="mb-6">
-            {{ $unlockedCount }} / {{ $this->achievements->count() }} unlocked
-        </flux:subheading>
-
-        <div class="grid gap-4 sm:grid-cols-2">
-            @foreach($this->achievements as $achievement)
-                @php
-                    $barColor = match(true) {
-                        $achievement->percent >= 75 => 'bg-emerald-500',
-                        $achievement->percent >= 50 => 'bg-amber-500',
-                        default                     => 'bg-rose-500',
-                    };
-                @endphp
-
-                <div class="rounded-xl border p-4 {{ $achievement->unlocked ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10' : 'border-zinc-200 dark:border-white/10' }}">
-                    <div class="flex items-center gap-3">
-                        <div class="flex size-10 shrink-0 items-center justify-center rounded-full {{ $achievement->unlocked ? 'bg-linear-to-br from-emerald-400 to-cyan-500 text-white' : 'bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300' }}" aria-hidden="true">
-                            <flux:icon :icon="$achievement->unlocked ? 'trophy' : 'bolt'" variant="solid" class="size-5" />
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <p class="truncate font-semibold text-zinc-900 dark:text-zinc-100">{{ $achievement->name }}</p>
-                            <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $achievement->details }}</p>
-                        </div>
-                        @if($achievement->unlocked)
-                            <flux:badge color="emerald" size="sm">Achieved</flux:badge>
-                        @endif
-                    </div>
-
-                    <div class="mt-3">
-                        @if($achievement->unlocked)
-                            <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ $unit->number((float) $achievement->pb) }} / {{ $unit->format($achievement->satisfied_by_amount) }} — Completed!</p>
-                        @elseif($achievement->not_started)
-                            <p class="text-sm text-zinc-500 dark:text-zinc-400">Not started</p>
-                            <x-ui.progress-bar :percent="0" class="mt-1.5" :label="$achievement->name.' progress'" />
-                        @else
-                            <div class="flex items-baseline justify-between">
-                                <p class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ $unit->number((float) $achievement->pb) }} / {{ $unit->format($achievement->satisfied_by_amount) }}</p>
-                                <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $achievement->percent }}%</p>
-                            </div>
-                            <x-ui.progress-bar :percent="$achievement->percent" :color="$barColor" class="mt-1.5" :label="$achievement->name.' progress'" />
-                        @endif
-                    </div>
-                </div>
-            @endforeach
-        </div>
-
-        <div class="mt-6 flex justify-end">
-            <flux:modal.close>
-                <flux:button>Close</flux:button>
-            </flux:modal.close>
-        </div>
-    </flux:modal>
 
 </div>
