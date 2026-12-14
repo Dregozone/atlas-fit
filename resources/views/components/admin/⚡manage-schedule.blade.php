@@ -68,6 +68,24 @@ new #[Title('Manage Schedule')] class extends Component {
     #[Validate('nullable|integer|min:1|max:100')]
     public ?int $workoutWeight1rm = null;
 
+    #[Validate('nullable|string|max:100')]
+    public string $workoutDisplayName = '';
+
+    #[Validate('boolean')]
+    public bool $workoutIsBenchmark = false;
+
+    #[Validate('nullable|string|max:500')]
+    public string $workoutDescription = '';
+
+    #[Validate('nullable|url:http,https|max:255')]
+    public string $workoutVideoUrl = '';
+
+    #[Validate('boolean')]
+    public bool $workoutIsAlternative = false;
+
+    /** The exercise form's fields, reset together. */
+    private const WORKOUT_FIELDS = ['workoutSession', 'workoutEquipment', 'workoutExerciseNo', 'workoutWeight1rm', 'workoutDisplayName', 'workoutIsBenchmark', 'workoutDescription', 'workoutVideoUrl', 'workoutIsAlternative'];
+
     public string $successMessage = '';
 
     public function mount(): void
@@ -189,6 +207,11 @@ new #[Title('Manage Schedule')] class extends Component {
         $this->workoutEquipment = $workout->equipment;
         $this->workoutExerciseNo = $workout->exercise_no;
         $this->workoutWeight1rm = $workout->weight_1rm;
+        $this->workoutDisplayName = $workout->display_name ?? '';
+        $this->workoutIsBenchmark = $workout->is_benchmark;
+        $this->workoutDescription = $workout->description ?? '';
+        $this->workoutVideoUrl = $workout->video_url ?? '';
+        $this->workoutIsAlternative = $workout->is_alternative;
     }
 
     public function saveWorkout(): void
@@ -199,22 +222,32 @@ new #[Title('Manage Schedule')] class extends Component {
         $this->validateOnly('workoutEquipment');
         $this->validateOnly('workoutExerciseNo');
         $this->validateOnly('workoutWeight1rm');
+        $this->validateOnly('workoutDisplayName');
+        $this->validateOnly('workoutIsBenchmark');
+        $this->validateOnly('workoutDescription');
+        $this->validateOnly('workoutVideoUrl');
+        $this->validateOnly('workoutIsAlternative');
 
         Workout::findOrFail($this->editingWorkoutId)->update([
             'session' => $this->workoutSession,
             'equipment' => $this->workoutEquipment,
             'exercise_no' => $this->workoutExerciseNo,
             'weight_1rm' => $this->workoutWeight1rm,
+            'display_name' => $this->workoutDisplayName ?: null,
+            'is_benchmark' => $this->workoutIsBenchmark,
+            'description' => $this->workoutDescription ?: null,
+            'video_url' => $this->workoutVideoUrl ?: null,
+            'is_alternative' => $this->workoutIsAlternative,
         ]);
 
-        $this->reset(['editingWorkoutId', 'workoutSession', 'workoutEquipment', 'workoutExerciseNo', 'workoutWeight1rm']);
+        $this->reset(['editingWorkoutId', ...self::WORKOUT_FIELDS]);
         $this->successMessage = 'Exercise updated.';
         unset($this->workouts);
     }
 
     public function cancelWorkoutEdit(): void
     {
-        $this->reset(['editingWorkoutId', 'workoutSession', 'workoutEquipment', 'workoutExerciseNo', 'workoutWeight1rm']);
+        $this->reset(['editingWorkoutId', ...self::WORKOUT_FIELDS]);
     }
 };
 ?>
@@ -336,6 +369,7 @@ new #[Title('Manage Schedule')] class extends Component {
                             <flux:table.column>Session</flux:table.column>
                             <flux:table.column>#</flux:table.column>
                             <flux:table.column>Exercise</flux:table.column>
+                            <flux:table.column>Shown as</flux:table.column>
                             <flux:table.column>1RM %</flux:table.column>
                             <flux:table.column></flux:table.column>
                         </flux:table.columns>
@@ -346,6 +380,7 @@ new #[Title('Manage Schedule')] class extends Component {
                                         <flux:table.cell><flux:input wire:model="workoutSession" aria-label="Session" /></flux:table.cell>
                                         <flux:table.cell><flux:input wire:model="workoutExerciseNo" aria-label="Exercise number" type="number" class="w-16" /></flux:table.cell>
                                         <flux:table.cell><flux:input wire:model="workoutEquipment" aria-label="Exercise" /></flux:table.cell>
+                                        <flux:table.cell><flux:input wire:model="workoutDisplayName" aria-label="Display name" placeholder="{{ \App\Models\Workout::nameFromEquipment($workout->equipment) }}" /></flux:table.cell>
                                         <flux:table.cell><flux:input wire:model="workoutWeight1rm" aria-label="1RM percent" type="number" class="w-20" /></flux:table.cell>
                                         <flux:table.cell>
                                             <div class="flex gap-2">
@@ -355,14 +390,29 @@ new #[Title('Manage Schedule')] class extends Component {
                                         </flux:table.cell>
                                     @else
                                         <flux:table.cell>{{ $workout->session }}</flux:table.cell>
-                                        <flux:table.cell>{{ $workout->exercise_no }}</flux:table.cell>
+                                        <flux:table.cell>{{ $workout->is_alternative ? 'Alt.' : $workout->exercise_no }}</flux:table.cell>
                                         <flux:table.cell class="font-medium">{{ $workout->equipment }}</flux:table.cell>
+                                        <flux:table.cell><x-ui.exercise-name :workout="$workout" /></flux:table.cell>
                                         <flux:table.cell>{{ $workout->weight_1rm ? $workout->weight_1rm . '%' : '—' }}</flux:table.cell>
                                         <flux:table.cell>
                                             <flux:button wire:click="editWorkout({{ $workout->id }})" size="sm" icon="pencil" variant="ghost" aria-label="Edit {{ $workout->equipment }}" />
                                         </flux:table.cell>
                                     @endif
                                 </flux:table.row>
+                                @if($editingWorkoutId === $workout->id)
+                                    <flux:table.row>
+                                        <flux:table.cell colspan="6" class="!whitespace-normal">
+                                            <div class="grid gap-4 py-2 md:grid-cols-2">
+                                                <flux:textarea wire:model="workoutDescription" label="How-to cues" rows="3" placeholder="1–3 short lines on how to do it" />
+                                                <div class="space-y-4">
+                                                    <flux:input wire:model="workoutVideoUrl" label="Video link" type="url" placeholder="https://…" />
+                                                    <flux:switch wire:model="workoutIsBenchmark" label="Benchmark lift" />
+                                                    <flux:switch wire:model="workoutIsAlternative" label="Alternative only (offered as a swap, not in the programme)" />
+                                                </div>
+                                            </div>
+                                        </flux:table.cell>
+                                    </flux:table.row>
+                                @endif
                             @endforeach
                         </flux:table.rows>
                     </flux:table>

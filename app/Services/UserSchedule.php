@@ -70,17 +70,74 @@ class UserSchedule
         return $sessionKey ? WorkoutSession::where('session', $sessionKey)->first() : null;
     }
 
+    /** @var Collection<int, int>|null Substitute workout id keyed by the programme workout id it replaces. */
+    private ?Collection $substitutions = null;
+
     /**
-     * The exercises the user has left switched on for a muscle group, in programme order.
+     * The exercises the user trains for a muscle group, in programme order: the ones they have left
+     * switched on, with any they have swapped replaced by the substitute (which carries the id of the
+     * exercise it replaces in `substitutes_for_workout_id`).
      *
      * @return Collection<int, Workout>
      */
     public function includedWorkoutsFor(string $muscleGroup): Collection
     {
-        return Workout::where('session', $muscleGroup)
-            ->whereNotIn('id', $this->excludedWorkoutIds())
+        $workouts = Workout::where('session', $muscleGroup)
+            ->inProgramme()
             ->orderBy('exercise_no')
             ->get();
+
+        $substitutes = Workout::whereIn('id', $this->substitutions()->only($workouts->modelKeys())->values())
+            ->get()
+            ->keyBy('id');
+
+        return $workouts
+            ->map(function (Workout $workout) use ($substitutes): ?Workout {
+                $substitute = $substitutes->get($this->substitutions()->get($workout->id));
+
+                if ($substitute) {
+                    return (clone $substitute)->setAttribute('substitutes_for_workout_id', $workout->id);
+                }
+
+                return $this->isExcluded($workout) ? null : $workout;
+            })
+            ->filter()
+            ->values();
+    }
+
+    /**
+     * The exercise the user has swapped the given programme exercise for, if any.
+     */
+    public function substituteFor(Workout $workout): ?Workout
+    {
+        $substituteId = $this->substitutions()->get($workout->id);
+
+        return $substituteId ? Workout::find($substituteId) : null;
+    }
+
+    /**
+     * Exercises the user could swap the given programme exercise for: alternatives from the same
+     * muscle group that are not already standing in for another exercise.
+     *
+     * @return Collection<int, Workout>
+     */
+    public function swapOptionsFor(Workout $workout): Collection
+    {
+        return Workout::where('session', $workout->session)
+            ->where('is_alternative', true)
+            ->whereNotIn('id', $this->substitutions()->except($workout->id)->values())
+            ->orderBy('display_name')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, int>
+     */
+    public function substitutions(): Collection
+    {
+        return $this->substitutions ??= $this->user->workoutSubstitutions()
+            ->pluck('substitute_workout_id', 'workout_id')
+            ->map(fn ($id) => (int) $id);
     }
 
     public function isExcluded(Workout $workout): bool
@@ -137,7 +194,7 @@ class UserSchedule
 
     public function hasCustomisations(): bool
     {
-        return $this->customDays()->isNotEmpty() || $this->excludedWorkoutIds() !== [];
+        return $this->customDays()->isNotEmpty() || $this->excludedWorkoutIds() !== [] || $this->substitutions()->isNotEmpty();
     }
 
     /**

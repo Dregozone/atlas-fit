@@ -2,6 +2,7 @@
 
 use App\Models\Rotation;
 use App\Models\UserDay;
+use App\Models\UserWorkoutSubstitution;
 use App\Models\Workout;
 use App\Models\WorkoutSession;
 use App\Services\TrainingMaxes;
@@ -60,7 +61,7 @@ new #[Title('Schedule')] class extends Component {
     public function workoutsBySession(): array
     {
         $indexed = [];
-        foreach (Workout::orderBy('exercise_no')->get() as $workout) {
+        foreach (Workout::inProgramme()->orderBy('exercise_no')->get() as $workout) {
             $indexed[$workout->session][] = $workout;
         }
 
@@ -115,9 +116,44 @@ new #[Title('Schedule')] class extends Component {
      */
     public function toggleExercise(int $workoutId): void
     {
-        $workout = Workout::findOrFail($workoutId);
+        $workout = Workout::inProgramme()->findOrFail($workoutId);
 
         auth()->user()->excludedWorkouts()->toggle($workout->id);
+        auth()->user()->workoutSubstitutions()->where('workout_id', $workout->id)->delete();
+
+        unset($this->schedule);
+    }
+
+    /**
+     * Replaces a programme exercise with an alternative from the same muscle group, for the signed-in user only.
+     */
+    public function swapExercise(int $workoutId, int $substituteWorkoutId): void
+    {
+        $workout = Workout::inProgramme()->findOrFail($workoutId);
+        $substitute = $this->schedule->swapOptionsFor($workout)->firstWhere('id', $substituteWorkoutId);
+
+        if (! $substitute) {
+            abort(404);
+        }
+
+        auth()->user()->excludedWorkouts()->syncWithoutDetaching([$workout->id]);
+        UserWorkoutSubstitution::updateOrCreate(
+            ['user_id' => auth()->id(), 'workout_id' => $workout->id],
+            ['substitute_workout_id' => $substitute->id],
+        );
+
+        unset($this->schedule);
+
+        $this->dispatch('celebrate', message: "Swapped {$workout->displayName()} for {$substitute->displayName()}.");
+    }
+
+    /**
+     * Removes a swap, putting the programme's own exercise back.
+     */
+    public function removeSwap(int $workoutId): void
+    {
+        auth()->user()->workoutSubstitutions()->where('workout_id', $workoutId)->delete();
+        auth()->user()->excludedWorkouts()->detach($workoutId);
 
         unset($this->schedule);
     }
@@ -143,6 +179,7 @@ new #[Title('Schedule')] class extends Component {
     {
         $user = auth()->user();
         $user->excludedWorkouts()->detach();
+        $user->workoutSubstitutions()->delete();
         $user->scheduleDays()->delete();
 
         unset($this->schedule);
@@ -187,7 +224,7 @@ new #[Title('Schedule')] class extends Component {
     @if($isEditing)
         <flux:callout icon="adjustments-horizontal" color="emerald">
             <flux:callout.heading>Make the programme yours</flux:callout.heading>
-            <flux:callout.text>Choose the session (or a rest day) for each day, and switch off exercises you can't do, for example ones that need gym equipment when you train at home. Changes save straight away and only affect you. They show on your dashboard too.</flux:callout.text>
+            <flux:callout.text>Choose the session (or a rest day) for each day, and switch off exercises you can't do, for example ones that need gym equipment when you train at home. When you switch one off you can swap in another exercise for the same muscle group. Changes save straight away and only affect you. They show on your dashboard too.</flux:callout.text>
         </flux:callout>
     @endif
 
@@ -284,7 +321,9 @@ new #[Title('Schedule')] class extends Component {
                     @foreach(['Primary Exercises' => $primaryExercises, 'Secondary Exercises' => $secondaryExercises] as $listLabel => $exercises)
                         @if(count($exercises))
                             @php
-                                $includedExercises = array_values(array_filter($exercises, fn ($ex) => ! $this->schedule->isExcluded($ex)));
+                                $muscleGroup = $exercises[0]->session;
+                                $includedExercises = $this->schedule->includedWorkoutsFor($muscleGroup)->all();
+                                $swappedCount = count(array_filter($includedExercises, fn ($ex) => $ex->substitutes_for_workout_id));
                                 $switchedOffCount = count($exercises) - count($includedExercises);
                                 $listedExercises = $isEditing ? $exercises : $includedExercises;
                             @endphp
@@ -293,22 +332,49 @@ new #[Title('Schedule')] class extends Component {
                                 @if(count($listedExercises))
                                     <ol class="divide-y divide-zinc-100 rounded-xl border border-zinc-200 dark:divide-white/5 dark:border-white/10">
                                         @foreach($listedExercises as $ex)
-                                            @php $isIncluded = ! $this->schedule->isExcluded($ex); @endphp
-                                            <li wire:key="exercise-{{ $sessionKey }}-{{ $ex->id }}" class="flex items-center gap-3 px-3 py-2 text-sm">
-                                                <span class="w-5 text-center text-xs font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">{{ $ex->exercise_no }}</span>
-                                                <span class="flex-1 {{ $isIncluded ? '' : 'text-zinc-400 line-through dark:text-zinc-500' }}">{{ $ex->equipment }}</span>
-                                                @php
-                                                    $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $currentRotation);
-                                                @endphp
-                                                @if($targetWeight !== null)
-                                                    <span class="text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" title="This week's target: {{ $currentRotation->weight_percent }}% of your 1RM">{{ auth()->user()->weightUnit()->format((float) $targetWeight) }}</span>
-                                                @elseif($currentRotation && $this->trainingMaxes->isLoaded($ex))
-                                                    <span class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $currentRotation->weight_percent }}% 1RM · <flux:link :href="route('settings.training-maxes')" wire:navigate class="text-xs">Set your max</flux:link></span>
-                                                @else
-                                                    <span class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">—</span>
-                                                @endif
+                                            @php
+                                                $substitute = $isEditing ? $this->schedule->substituteFor($ex) : null;
+                                                $isIncluded = $isEditing ? ! $this->schedule->isExcluded($ex) : true;
+                                                $exerciseForTarget = $substitute ?? $ex;
+                                                $targetWeight = $this->trainingMaxes->targetWeightFor($exerciseForTarget, $currentRotation);
+                                            @endphp
+                                            <li wire:key="exercise-{{ $sessionKey }}-{{ $ex->id }}-{{ $ex->substitutes_for_workout_id }}" class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                                                <span class="w-5 text-center text-xs font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">{{ $loop->iteration }}</span>
+                                                <span class="flex min-w-0 flex-1 flex-col">
+                                                    <x-ui.exercise-name :workout="$ex" :info="! $isEditing || $isIncluded" @class(['text-zinc-400 line-through dark:text-zinc-500' => ! $isIncluded]) />
+                                                    @if($ex->substitutes_for_workout_id)
+                                                        <span class="text-xs text-zinc-500 dark:text-zinc-400">Swapped in by you</span>
+                                                    @elseif($substitute)
+                                                        <span class="flex flex-wrap items-center gap-x-1 text-xs text-emerald-700 dark:text-emerald-400">
+                                                            <flux:icon.arrows-right-left variant="micro" class="size-3" aria-hidden="true" />
+                                                            <span class="whitespace-nowrap">Swapped for</span>
+                                                            <x-ui.exercise-name :workout="$substitute" class="font-medium" />
+                                                        </span>
+                                                    @endif
+                                                    @if($targetWeight !== null && ($isIncluded || $substitute))
+                                                        <span class="text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" title="This week's target: {{ $currentRotation->weight_percent }}% of your 1RM">{{ auth()->user()->weightUnit()->format((float) $targetWeight) }}</span>
+                                                    @elseif($currentRotation && $this->trainingMaxes->isLoaded($exerciseForTarget) && ($isIncluded || $substitute))
+                                                        <span class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{{ $currentRotation->weight_percent }}% 1RM · <flux:link :href="route('settings.training-maxes')" wire:navigate class="text-xs">Set your max</flux:link></span>
+                                                    @endif
+                                                </span>
                                                 @if($isEditing)
-                                                    <flux:switch :checked="$isIncluded" wire:click="toggleExercise({{ $ex->id }})" :aria-label="'Include '.$ex->equipment" />
+                                                    @if($substitute)
+                                                        <flux:button size="xs" variant="ghost" icon="arrow-uturn-left" wire:click="removeSwap({{ $ex->id }})">Undo swap</flux:button>
+                                                    @elseif(! $isIncluded)
+                                                        @php $swapOptions = $this->schedule->swapOptionsFor($ex); @endphp
+                                                        @if($swapOptions->isNotEmpty())
+                                                            <flux:dropdown position="bottom" align="end">
+                                                                <flux:button size="xs" variant="ghost" icon="arrows-right-left">Swap</flux:button>
+                                                                <flux:menu>
+                                                                    <flux:menu.heading>Instead of {{ $ex->displayName() }}</flux:menu.heading>
+                                                                    @foreach($swapOptions as $option)
+                                                                        <flux:menu.item wire:click="swapExercise({{ $ex->id }}, {{ $option->id }})">{{ $option->displayName() }}</flux:menu.item>
+                                                                    @endforeach
+                                                                </flux:menu>
+                                                            </flux:dropdown>
+                                                        @endif
+                                                    @endif
+                                                    <flux:switch :checked="$isIncluded" wire:click="toggleExercise({{ $ex->id }})" :aria-label="'Include '.$ex->displayName()" />
                                                 @endif
                                             </li>
                                         @endforeach
@@ -316,8 +382,13 @@ new #[Title('Schedule')] class extends Component {
                                 @else
                                     <p class="rounded-xl border border-dashed border-zinc-200 px-3 py-2 text-sm text-zinc-600 dark:border-white/10 dark:text-zinc-400">All exercises switched off.</p>
                                 @endif
-                                @if(! $isEditing && $switchedOffCount > 0)
-                                    <p class="mt-1.5 text-xs text-zinc-600 dark:text-zinc-400">{{ $switchedOffCount }} {{ Str::plural('exercise', $switchedOffCount) }} switched off by you</p>
+                                @if(! $isEditing && ($switchedOffCount > 0 || $swappedCount > 0))
+                                    <p class="mt-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+                                        {{ collect([
+                                            $switchedOffCount > 0 ? $switchedOffCount.' '.Str::plural('exercise', $switchedOffCount).' switched off by you' : null,
+                                            $swappedCount > 0 ? $swappedCount.' swapped' : null,
+                                        ])->filter()->implode(' · ') }}
+                                    </p>
                                 @endif
                             </div>
                         @endif
