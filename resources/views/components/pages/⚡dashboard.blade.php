@@ -296,7 +296,7 @@ new #[Title('Dashboard')] class extends Component {
                                         <li class="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
                                             <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" aria-hidden="true">{{ $loop->iteration }}</span>
                                             <div class="min-w-0 flex-1">
-                                                <p class="truncate text-sm font-medium">{{ $ex->equipment }}</p>
+                                                <p class="text-sm font-medium"><x-ui.exercise-name :workout="$ex" /></p>
                                                 @if($today['rotation'])
                                                     <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ $today['rotation']->sets }} sets × {{ $today['rotation']->reps }} reps</p>
                                                 @endif
@@ -352,7 +352,7 @@ new #[Title('Dashboard')] class extends Component {
                     @foreach(collect($tomorrow['primary_exercises'])->concat($tomorrow['secondary_exercises']) as $ex)
                         @php $targetWeight = $this->trainingMaxes->targetWeightFor($ex, $tomorrow['rotation']); @endphp
                         <li class="rounded-full border border-zinc-200 px-3 py-1 text-sm dark:border-white/10">
-                            {{ $ex->equipment }}@if($targetWeight !== null)<span class="text-zinc-500 dark:text-zinc-400"> · {{ $unit->format((float) $targetWeight) }}</span>@endif
+                            <x-ui.exercise-name :workout="$ex" :info="false" />@if($targetWeight !== null)<span class="text-zinc-500 dark:text-zinc-400"> · {{ $unit->format((float) $targetWeight) }}</span>@endif
                         </li>
                     @endforeach
                 </ul>

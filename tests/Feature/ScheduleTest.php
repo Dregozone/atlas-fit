@@ -105,10 +105,10 @@ test('switched off exercises are hidden from the schedule outside edit mode', fu
     $this->actingAs($user);
 
     Livewire::test('pages.schedule')
-        ->assertDontSee('(Ben.) Bench press')
+        ->assertDontSee('Bench press')
         ->assertSee('1 exercise switched off by you')
         ->call('startEditing')
-        ->assertSee('(Ben.) Bench press');
+        ->assertSee('Bench press');
 });
 
 test('users can reset their schedule to the programme', function () {
