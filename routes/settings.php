@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Settings\DownloadPersonalData;
 use App\Livewire\Settings\Appearance;
 use App\Livewire\Settings\Profile;
 use App\Livewire\Settings\Security;
@@ -10,6 +11,10 @@ Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', 'settings/profile');
 
     Route::livewire('settings/profile', Profile::class)->name('profile.edit');
+
+    Route::get('settings/export', DownloadPersonalData::class)
+        ->middleware('throttle:personal-data-export')
+        ->name('settings.export');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {

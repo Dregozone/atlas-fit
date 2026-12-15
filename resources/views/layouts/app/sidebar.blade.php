@@ -140,13 +140,26 @@
 
         <!-- Celebration toast: shown whenever a component dispatches `celebrate` -->
         <div
-            x-data="{ show: false, message: '', timer: null }"
+            x-data="{
+                show: false,
+                message: '',
+                queue: [],
+                timer: null,
+                next() {
+                    if (! this.queue.length) {
+                        this.show = false;
+                        return;
+                    }
+                    this.message = this.queue.shift();
+                    this.show = true;
+                    clearTimeout(this.timer);
+                    this.timer = setTimeout(() => this.next(), 3200);
+                },
+            }"
             x-on:celebrate.window="
                 const detail = Array.isArray($event.detail) ? ($event.detail[0] ?? {}) : ($event.detail ?? {});
-                message = detail.message ?? @js(__('Nice work!'));
-                show = true;
-                clearTimeout(timer);
-                timer = setTimeout(() => show = false, 3200);
+                queue.push(detail.message ?? @js(__('Nice work!')));
+                if (! show) next();
             "
             class="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 lg:bottom-8"
             aria-live="polite"

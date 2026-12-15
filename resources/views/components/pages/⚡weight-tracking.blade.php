@@ -2,6 +2,7 @@
 
 use App\Models\BodyWeight;
 use App\Models\BodyWeightGoal;
+use App\Services\AchievementProgress;
 use App\Services\UserClock;
 use App\Services\WeightUnit;
 use Illuminate\Support\Carbon;
@@ -644,6 +645,8 @@ new #[Title('Weight Tracking')] class extends Component {
     {
         $previousWeight = $this->recentWeights->first()?->weight_in_lbs;
         $previousWeight = $previousWeight === null ? null : $this->unit->fromLbs((float) $previousWeight);
+        $achievements = app(AchievementProgress::class);
+        $unlockedBefore = $achievements->unlockedIds(auth()->user());
 
         BodyWeight::create([
             'user_id' => auth()->id(),
@@ -656,6 +659,10 @@ new #[Title('Weight Tracking')] class extends Component {
         $this->refreshWeights();
 
         $this->dispatch('celebrate', message: $this->weighInMessage($previousWeight, $loggedWeight));
+
+        foreach ($achievements->newlyUnlocked(auth()->user(), $unlockedBefore) as $achievement) {
+            $this->dispatch('celebrate', message: "Achievement unlocked: {$achievement->name}!", big: true);
+        }
     }
 
     public function editWeight(int $weightId): void

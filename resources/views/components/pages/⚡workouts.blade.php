@@ -2,6 +2,7 @@
 
 use App\Models\Workout;
 use App\Models\CompletedWorkout;
+use App\Services\AchievementProgress;
 use App\Services\OneRepMax;
 use App\Services\TrainingMaxes;
 use App\Services\UserClock;
@@ -68,6 +69,9 @@ new #[Title('Workouts')] class extends Component {
             'weight' => 'required|numeric|min:0|max:'.$this->unit->fromLbs(self::MAX_WEIGHT_LBS),
         ]);
 
+        $achievements = app(AchievementProgress::class);
+        $unlockedBefore = $achievements->unlockedIds(auth()->user());
+
         $loggedSet = CompletedWorkout::create([
             'user_id' => auth()->id(),
             'equipment' => $this->equipment,
@@ -89,6 +93,10 @@ new #[Title('Workouts')] class extends Component {
             $this->dispatch('celebrate', message: $newPersonalBest, big: true);
         } else {
             $this->dispatch('celebrate', message: 'Workout logged — great work!');
+        }
+
+        foreach ($achievements->newlyUnlocked(auth()->user(), $unlockedBefore) as $achievement) {
+            $this->dispatch('celebrate', message: "Achievement unlocked: {$achievement->name}!", big: true);
         }
     }
 

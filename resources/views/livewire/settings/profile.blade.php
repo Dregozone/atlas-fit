@@ -81,6 +81,17 @@
             </div>
         </form>
 
+        <section class="mt-10 space-y-6">
+            <div class="relative mb-5">
+                <flux:heading>{{ __('Your data') }}</flux:heading>
+                <flux:subheading>{{ __('Download a copy of everything Atlas Fit stores about you: your profile, workouts (including deleted ones), food diary, weigh-ins, goals, schedule changes, training maxes and logins. You get a ZIP with a CSV per table and a data.json.') }}</flux:subheading>
+            </div>
+
+            <flux:button :href="route('settings.export')" icon="arrow-down-tray" data-test="download-my-data">
+                {{ __('Download my data') }}
+            </flux:button>
+        </section>
+
         @if ($this->showDeleteUser)
             <livewire:settings.delete-user-form />
         @endif
