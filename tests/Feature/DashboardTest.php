@@ -39,7 +39,8 @@ test('the dashboard shows today\'s session with rotation sets and reps on traini
         ->assertSee('Good afternoon')
         ->assertSee('Chest &amp; Shoulders', false)
         ->assertSee('sets ×', false)
-        ->assertSee('Start logging');
+        ->assertSee("Start today's session", false)
+        ->assertSee(route('session'));
 });
 
 test('the dashboard shows macro rings when a fitness profile is set', function () {

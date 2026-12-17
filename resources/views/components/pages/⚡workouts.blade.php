@@ -2,11 +2,9 @@
 
 use App\Models\Workout;
 use App\Models\CompletedWorkout;
-use App\Services\AchievementProgress;
-use App\Services\OneRepMax;
-use App\Services\TrainingMaxes;
 use App\Services\UserClock;
 use App\Services\WeightUnit;
+use App\Services\WorkoutLogger;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -28,6 +26,28 @@ new #[Title('Workouts')] class extends Component {
     public const MAX_WEIGHT_LBS = 2000;
 
     public bool $showSuccess = false;
+
+    /** When the form was pre-filled from the user's last set of the chosen exercise, that set's local date. */
+    public ?string $prefilledFrom = null;
+
+    /**
+     * "Repeat last time": picking an exercise fills in the sets, reps and weight the user last logged for it.
+     */
+    public function updatedEquipment(string $equipment): void
+    {
+        $lastSet = $equipment !== '' ? app(WorkoutLogger::class)->lastSetFor(auth()->user(), $equipment) : null;
+
+        if (! $lastSet) {
+            $this->prefilledFrom = null;
+
+            return;
+        }
+
+        $this->sets = (int) $lastSet->sets;
+        $this->reps = (int) $lastSet->reps;
+        $this->weight = $this->unit->fromLbs((float) $lastSet->weight);
+        $this->prefilledFrom = $this->clock->local($lastSet->created_at)->format('D j M');
+    }
 
     #[Computed]
     public function unit(): WeightUnit
@@ -69,60 +89,25 @@ new #[Title('Workouts')] class extends Component {
             'weight' => 'required|numeric|min:0|max:'.$this->unit->fromLbs(self::MAX_WEIGHT_LBS),
         ]);
 
-        $achievements = app(AchievementProgress::class);
-        $unlockedBefore = $achievements->unlockedIds(auth()->user());
+        $logged = app(WorkoutLogger::class)->log(
+            auth()->user(),
+            $this->equipment,
+            $this->sets,
+            $this->reps,
+            $this->unit->toLbs($this->weight),
+        );
 
-        $loggedSet = CompletedWorkout::create([
-            'user_id' => auth()->id(),
-            'equipment' => $this->equipment,
-            'sets' => $this->sets,
-            'reps' => $this->reps,
-            'weight' => $this->unit->toLbs($this->weight),
-            'is_deleted' => false,
-        ]);
-
-        $newPersonalBest = $this->newPersonalBestMessage($loggedSet);
-
-        $this->reset(['equipment', 'sets', 'reps', 'weight']);
+        $this->reset(['equipment', 'sets', 'reps', 'weight', 'prefilledFrom']);
         $this->sets = 3;
         $this->reps = 5;
         $this->showSuccess = true;
         unset($this->recentWorkouts);
 
-        if ($newPersonalBest) {
-            $this->dispatch('celebrate', message: $newPersonalBest, big: true);
-        } else {
-            $this->dispatch('celebrate', message: 'Workout logged — great work!');
+        $this->dispatch('celebrate', message: $logged['personal_best'] ?? 'Workout logged — great work!', big: $logged['personal_best'] !== null);
+
+        foreach ($logged['achievements'] as $message) {
+            $this->dispatch('celebrate', message: $message, big: true);
         }
-
-        foreach ($achievements->newlyUnlocked(auth()->user(), $unlockedBefore) as $achievement) {
-            $this->dispatch('celebrate', message: "Achievement unlocked: {$achievement->name}!", big: true);
-        }
-    }
-
-    /**
-     * Raises the user's training max if the set implies a higher one, and returns a celebration
-     * message when the set is a new best estimated 1RM for a benchmark lift.
-     */
-    private function newPersonalBestMessage(CompletedWorkout $loggedSet): ?string
-    {
-        $trainingMaxes = new TrainingMaxes(auth()->user());
-        $trainingMaxes->recordSet($loggedSet->equipment, (float) $loggedSet->weight, (int) $loggedSet->reps);
-
-        $liftName = array_search($loggedSet->equipment, TrainingMaxes::BENCHMARK_LIFTS, true);
-
-        if ($liftName === false || $loggedSet->weight <= 0) {
-            return null;
-        }
-
-        $estimate = OneRepMax::estimate((float) $loggedSet->weight, (int) $loggedSet->reps);
-        $previousBest = $trainingMaxes->bestEstimateFor($loggedSet->equipment, exceptCompletedWorkoutId: $loggedSet->id);
-
-        if ($previousBest && $previousBest['e1rm'] >= $estimate) {
-            return null;
-        }
-
-        return 'New PB: '.strtolower($liftName).' e1RM '.$this->unit->format($estimate, 0).'!';
     }
 
     public function deleteWorkout(int $id): void
@@ -146,7 +131,7 @@ new #[Title('Workouts')] class extends Component {
         {{-- Log Workout Form --}}
         <flux:card class="!rounded-2xl lg:col-span-2">
             <flux:heading size="lg" level="2" class="mb-1">Log a Workout</flux:heading>
-            <flux:text class="mb-5">Every set counts. Pick an exercise and record what you lifted.</flux:text>
+            <flux:text class="mb-5">Every set counts. Pick an exercise and record what you lifted, or <flux:link :href="route('session')" wire:navigate>work through today's session</flux:link>.</flux:text>
 
             @if($showSuccess)
                 <x-ui.success-banner title="Workout logged successfully!" class="mb-5" wire:key="workout-success-{{ $this->recentWorkouts->first()?->id }}">
@@ -164,7 +149,7 @@ new #[Title('Workouts')] class extends Component {
             >
                 <flux:field>
                     <flux:label>Exercise</flux:label>
-                    <flux:select variant="listbox" searchable wire:model="equipment" placeholder="Select an exercise...">
+                    <flux:select variant="listbox" searchable wire:model.live="equipment" placeholder="Select an exercise...">
                         @foreach($this->availableExercises as $ex)
                             <flux:select.option :value="$ex->equipment">
                                 <x-ui.exercise-name :workout="$ex" :info="false" />
@@ -172,16 +157,21 @@ new #[Title('Workouts')] class extends Component {
                         @endforeach
                     </flux:select>
                     <flux:error name="equipment" />
+                    @if($prefilledFrom)
+                        <flux:text class="text-xs" data-test="prefilled-from">
+                            <flux:icon.arrow-path variant="micro" class="inline size-3.5" aria-hidden="true" /> Repeating last time ({{ $prefilledFrom }}). Adjust if needed.
+                        </flux:text>
+                    @endif
                 </flux:field>
 
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     @foreach(['sets' => ['Sets', 1, 1, 100], 'reps' => ['Reps', 1, 1, 100]] as $field => [$label, $stepBy, $min, $max])
                         <flux:field>
                             <flux:label>{{ $label }}</flux:label>
                             <div class="flex items-center gap-1.5">
-                                <flux:button type="button" size="sm" variant="filled" icon="minus" x-on:click="step('{{ $field }}', -{{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Decrease {{ strtolower($label) }}" />
-                                <flux:input wire:model="{{ $field }}" type="number" min="{{ $min }}" max="{{ $max }}" class="text-center [&_input]:text-center" />
-                                <flux:button type="button" size="sm" variant="filled" icon="plus" x-on:click="step('{{ $field }}', {{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Increase {{ strtolower($label) }}" />
+                                <flux:button type="button" variant="filled" icon="minus" class="size-11 shrink-0" x-on:click="step('{{ $field }}', -{{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Decrease {{ strtolower($label) }}" />
+                                <flux:input wire:model="{{ $field }}" type="number" inputmode="numeric" min="{{ $min }}" max="{{ $max }}" class="min-w-0 text-center [&_input]:h-11 [&_input]:text-center" />
+                                <flux:button type="button" variant="filled" icon="plus" class="size-11 shrink-0" x-on:click="step('{{ $field }}', {{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Increase {{ strtolower($label) }}" />
                             </div>
                             <flux:error name="{{ $field }}" />
                         </flux:field>
@@ -196,14 +186,14 @@ new #[Title('Workouts')] class extends Component {
                 <flux:field>
                     <flux:label>Weight ({{ $unitLabel }})</flux:label>
                     <div class="flex items-center gap-1.5">
-                        <flux:button type="button" size="sm" variant="filled" icon="minus" x-on:click="step('weight', -{{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Decrease weight by {{ $weightStep }} {{ $unitLabel }}" />
-                        <flux:input wire:model="weight" type="number" min="0" step="{{ $weightStep }}" class="[&_input]:text-center" />
-                        <flux:button type="button" size="sm" variant="filled" icon="plus" x-on:click="step('weight', {{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Increase weight by {{ $weightStep }} {{ $unitLabel }}" />
+                        <flux:button type="button" variant="filled" icon="minus" class="size-11 shrink-0" x-on:click="step('weight', -{{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Decrease weight by {{ $weightStep }} {{ $unitLabel }}" />
+                        <flux:input wire:model="weight" type="number" inputmode="decimal" min="0" step="{{ $weightStep }}" class="min-w-0 [&_input]:h-11 [&_input]:text-center" />
+                        <flux:button type="button" variant="filled" icon="plus" class="size-11 shrink-0" x-on:click="step('weight', {{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Increase weight by {{ $weightStep }} {{ $unitLabel }}" />
                     </div>
                     <div class="flex flex-wrap gap-2" role="group" aria-label="Add plates">
                         @foreach($this->unit->plates() as $plate)
                             <button type="button" x-on:click="step('weight', {{ $plate * 2 }}, 0, {{ $maxWeight }})"
-                                class="rounded-full border border-zinc-200 px-3 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-500 active:scale-95 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-300"
+                                class="min-h-11 rounded-full border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-500 active:scale-95 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-300"
                             >+{{ $plate }} × 2</button>
                         @endforeach
                     </div>
@@ -215,10 +205,12 @@ new #[Title('Workouts')] class extends Component {
                     <span class="font-bold tabular-nums" x-text="(Number($wire.sets) * Number($wire.reps) * Number($wire.weight)).toLocaleString() + ' {{ $unitLabel }}'"></span>
                 </div>
 
-                <flux:button type="submit" variant="primary" icon="check" class="w-full">
-                    <span wire:loading.remove wire:target="logWorkout">Log Workout</span>
-                    <span wire:loading wire:target="logWorkout">Saving…</span>
-                </flux:button>
+                <div class="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-2 rounded-2xl bg-white/90 p-2 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none dark:bg-zinc-900/90 lg:dark:bg-transparent">
+                    <flux:button type="submit" variant="primary" icon="check" class="h-12 w-full">
+                        <span wire:loading.remove wire:target="logWorkout">Log Workout</span>
+                        <span wire:loading wire:target="logWorkout">Saving…</span>
+                    </flux:button>
+                </div>
             </form>
         </flux:card>
 
@@ -257,8 +249,8 @@ new #[Title('Workouts')] class extends Component {
                                             wire:click="deleteWorkout({{ $workout->id }})"
                                             wire:confirm="Remove this workout entry?"
                                             variant="ghost"
-                                            size="sm"
                                             icon="trash"
+                                            class="size-11 shrink-0"
                                             aria-label="Remove {{ \App\Models\Workout::nameFromEquipment($workout->equipment) }} entry"
                                         />
                                     </li>
