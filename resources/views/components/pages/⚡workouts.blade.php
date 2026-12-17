@@ -169,9 +169,9 @@ new #[Title('Workouts')] class extends Component {
                         <flux:field>
                             <flux:label>{{ $label }}</flux:label>
                             <div class="flex items-center gap-1.5">
-                                <flux:button type="button" variant="filled" icon="minus" class="size-11 shrink-0" x-on:click="step('{{ $field }}', -{{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Decrease {{ strtolower($label) }}" />
+                                <flux:button type="button" variant="filled" icon="minus" class="!size-11 shrink-0" x-on:click="step('{{ $field }}', -{{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Decrease {{ strtolower($label) }}" />
                                 <flux:input wire:model="{{ $field }}" type="number" inputmode="numeric" min="{{ $min }}" max="{{ $max }}" class="min-w-0 text-center [&_input]:h-11 [&_input]:text-center" />
-                                <flux:button type="button" variant="filled" icon="plus" class="size-11 shrink-0" x-on:click="step('{{ $field }}', {{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Increase {{ strtolower($label) }}" />
+                                <flux:button type="button" variant="filled" icon="plus" class="!size-11 shrink-0" x-on:click="step('{{ $field }}', {{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Increase {{ strtolower($label) }}" />
                             </div>
                             <flux:error name="{{ $field }}" />
                         </flux:field>
@@ -186,9 +186,9 @@ new #[Title('Workouts')] class extends Component {
                 <flux:field>
                     <flux:label>Weight ({{ $unitLabel }})</flux:label>
                     <div class="flex items-center gap-1.5">
-                        <flux:button type="button" variant="filled" icon="minus" class="size-11 shrink-0" x-on:click="step('weight', -{{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Decrease weight by {{ $weightStep }} {{ $unitLabel }}" />
+                        <flux:button type="button" variant="filled" icon="minus" class="!size-11 shrink-0" x-on:click="step('weight', -{{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Decrease weight by {{ $weightStep }} {{ $unitLabel }}" />
                         <flux:input wire:model="weight" type="number" inputmode="decimal" min="0" step="{{ $weightStep }}" class="min-w-0 [&_input]:h-11 [&_input]:text-center" />
-                        <flux:button type="button" variant="filled" icon="plus" class="size-11 shrink-0" x-on:click="step('weight', {{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Increase weight by {{ $weightStep }} {{ $unitLabel }}" />
+                        <flux:button type="button" variant="filled" icon="plus" class="!size-11 shrink-0" x-on:click="step('weight', {{ $weightStep }}, 0, {{ $maxWeight }})" aria-label="Increase weight by {{ $weightStep }} {{ $unitLabel }}" />
                     </div>
                     <div class="flex flex-wrap gap-2" role="group" aria-label="Add plates">
                         @foreach($this->unit->plates() as $plate)
@@ -250,7 +250,7 @@ new #[Title('Workouts')] class extends Component {
                                             wire:confirm="Remove this workout entry?"
                                             variant="ghost"
                                             icon="trash"
-                                            class="size-11 shrink-0"
+                                            class="!size-11 shrink-0"
                                             aria-label="Remove {{ \App\Models\Workout::nameFromEquipment($workout->equipment) }} entry"
                                         />
                                     </li>

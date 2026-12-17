@@ -316,9 +316,9 @@ new #[Title("Today's session")] class extends Component {
                                         <flux:field>
                                             <flux:label>{{ $label }}</flux:label>
                                             <div class="flex items-center gap-1.5">
-                                                <flux:button type="button" variant="filled" icon="minus" class="size-11 shrink-0" x-on:click="step({{ $index }}, '{{ $field }}', -{{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Decrease {{ strtolower($label) }} for {{ $workout->displayName() }}" />
+                                                <flux:button type="button" variant="filled" icon="minus" class="!size-11 shrink-0" x-on:click="step({{ $index }}, '{{ $field }}', -{{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Decrease {{ strtolower($label) }} for {{ $workout->displayName() }}" />
                                                 <flux:input wire:model="entries.{{ $index }}.{{ $field }}" type="number" inputmode="{{ $inputMode }}" min="{{ $min }}" max="{{ $max }}" step="{{ $stepBy }}" class="min-w-0 [&_input]:h-11 [&_input]:text-center" aria-label="{{ $label }} for {{ $workout->displayName() }}" />
-                                                <flux:button type="button" variant="filled" icon="plus" class="size-11 shrink-0" x-on:click="step({{ $index }}, '{{ $field }}', {{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Increase {{ strtolower($label) }} for {{ $workout->displayName() }}" />
+                                                <flux:button type="button" variant="filled" icon="plus" class="!size-11 shrink-0" x-on:click="step({{ $index }}, '{{ $field }}', {{ $stepBy }}, {{ $min }}, {{ $max }})" aria-label="Increase {{ strtolower($label) }} for {{ $workout->displayName() }}" />
                                             </div>
                                             <flux:error name="entries.{{ $index }}.{{ $field }}" />
                                         </flux:field>
