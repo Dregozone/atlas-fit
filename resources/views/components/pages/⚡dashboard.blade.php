@@ -3,7 +3,9 @@
 use App\Models\Consumed;
 use App\Models\CompletedWorkout;
 use App\Services\AchievementProgress;
+use App\Models\MealItem;
 use App\Services\DailyIntake;
+use App\Services\FoodSuggestions;
 use App\Services\MacroTargets;
 use App\Services\TrainingMaxes;
 use App\Services\UserClock;
@@ -102,6 +104,29 @@ new #[Title('Dashboard')] class extends Component {
     {
         return app(MacroTargets::class)->for(auth()->user())
             ?? ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null];
+    }
+
+    /**
+     * The three foods that best fit what is left of today's targets (none without targets).
+     */
+    #[Computed]
+    public function bestFits(): Collection
+    {
+        return app(FoodSuggestions::class)->bestFor(auth()->user());
+    }
+
+    /**
+     * Logs one serving of a suggested food to today's diary.
+     */
+    public function logSuggestion(int $mealItemId): void
+    {
+        $food = MealItem::active()->findOrFail($mealItemId);
+        $this->authorize('view', $food);
+
+        app(DailyIntake::class)->log(auth()->user(), $food, 1, $this->clock->today());
+
+        unset($this->bestFits, $this->macrosUsedToday, $this->stats);
+        $this->dispatch('celebrate', message: "{$food->name} logged — nicely fuelled!");
     }
 
     #[Computed]
@@ -238,6 +263,29 @@ new #[Title('Dashboard')] class extends Component {
             <x-ui.stat icon="chart-pie" tone="sky" value="—" label="Set your profile goals" :href="route('profile.edit')" wire:navigate />
         @endif
     </section>
+
+    @if($this->bestFits->isNotEmpty())
+        <flux:card class="!rounded-2xl" data-test="best-fits">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <flux:icon.sparkles class="size-5 text-emerald-500" aria-hidden="true" />
+                    <flux:heading size="lg" level="2">Best fits right now</flux:heading>
+                </div>
+                <flux:link :href="route('nutrition')" wire:navigate class="text-sm">All foods</flux:link>
+            </div>
+            <ul class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                @foreach($this->bestFits as $fit)
+                    <li wire:key="best-fit-{{ $fit->food->id }}" class="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium" title="{{ $fit->food->name }}">{{ $fit->food->name }}</p>
+                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">P {{ $fit->food->protein }}g · {{ $fit->food->calories }} kcal</p>
+                        </div>
+                        <flux:button wire:click="logSuggestion({{ $fit->food->id }})" variant="primary" icon="plus" class="min-h-11 shrink-0" aria-label="Log 1 serving of {{ $fit->food->name }}">Log</flux:button>
+                    </li>
+                @endforeach
+            </ul>
+        </flux:card>
+    @endif
 
     <div class="grid gap-6 lg:grid-cols-5">
 

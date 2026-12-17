@@ -3,6 +3,8 @@
 namespace Database\Factories;
 
 use App\Models\Consumed;
+use App\Models\MealItem;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -18,7 +20,9 @@ class ConsumedFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'user_id' => User::factory(),
+            'meal_item_id' => MealItem::factory(),
+            'quantity' => 1,
         ];
     }
 }
