@@ -8,6 +8,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -17,7 +18,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'weight_unit', 'timezone', 'programme_started_on', 'onboarded_at', 'is_admin'])]
+#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'programme_id', 'weight_unit', 'timezone', 'programme_started_on', 'onboarded_at', 'is_admin'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -123,6 +124,14 @@ class User extends Authenticatable
     public function workoutSubstitutions(): HasMany
     {
         return $this->hasMany(UserWorkoutSubstitution::class);
+    }
+
+    /**
+     * The programme the user has chosen; null means the default programme.
+     */
+    public function programme(): BelongsTo
+    {
+        return $this->belongsTo(Programme::class);
     }
 
     /**

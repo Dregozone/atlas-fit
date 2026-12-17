@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\Programme;
 use App\Models\Rotation;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -18,7 +19,12 @@ class RotationFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'programme_id' => Programme::factory(),
+            'week' => 1,
+            'program' => 'Heavy',
+            'sets' => 5,
+            'reps' => 5,
+            'weight_percent' => 80,
         ];
     }
 }

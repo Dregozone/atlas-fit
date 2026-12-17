@@ -13,7 +13,7 @@ use Illuminate\Support\Collection;
  * that logged workouts, training maxes and achievements match on, so it is never shown as-is.
  * Alternatives are not in the programme; they are offered as swaps for exercises a user switches off.
  */
-#[Fillable(['session', 'exercise_no', 'equipment', 'display_name', 'is_benchmark', 'description', 'video_url', 'is_alternative', 'weight_1rm'])]
+#[Fillable(['programme_id', 'session', 'exercise_no', 'equipment', 'display_name', 'is_benchmark', 'description', 'video_url', 'is_alternative', 'weight_1rm'])]
 class Workout extends Model
 {
     /** @use HasFactory<WorkoutFactory> */

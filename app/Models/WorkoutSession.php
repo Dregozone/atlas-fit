@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['session', 'primary_muscle_group', 'secondary_muscle_group'])]
+#[Fillable(['programme_id', 'session', 'primary_muscle_group', 'secondary_muscle_group'])]
 class WorkoutSession extends Model
 {
     /** @use HasFactory<WorkoutSessionFactory> */
