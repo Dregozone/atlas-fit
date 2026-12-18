@@ -40,9 +40,9 @@
                 <flux:label>Fitness Goal</flux:label>
                 <flux:select wire:model="fitnessGoal" placeholder="Select a goal...">
                     <flux:select.option value="">— Not set —</flux:select.option>
-                    <flux:select.option value="Bulking">Bulking (+10% calories)</flux:select.option>
+                    <flux:select.option value="Bulking">Bulking (calorie surplus)</flux:select.option>
                     <flux:select.option value="Maintaining">Maintaining</flux:select.option>
-                    <flux:select.option value="Cutting">Cutting (-10% calories)</flux:select.option>
+                    <flux:select.option value="Cutting">Cutting (calorie deficit)</flux:select.option>
                 </flux:select>
                 <flux:error name="fitnessGoal" />
             </flux:field>
@@ -58,6 +58,52 @@
                 <flux:description>Used with your fitness goal to calculate protein, carb, and fat targets until you log weigh-ins. After that, your targets follow the 7-day average of your weigh-ins.</flux:description>
                 <flux:error name="bodyWeightLbs" />
             </flux:field>
+
+            <div class="space-y-4 rounded-xl border border-zinc-200 p-4 dark:border-white/10" id="detailed-profile">
+                <div>
+                    <flux:heading size="sm">Detailed profile (optional)</flux:heading>
+                    <flux:text class="text-sm">Fill in all four to base your targets on your energy needs (the Mifflin-St Jeor formula) instead of body weight alone. Cutting is then a 20% deficit and bulking a 10% surplus.</flux:text>
+                </div>
+
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <flux:field>
+                        <flux:label>Sex</flux:label>
+                        <flux:select wire:model="sex">
+                            <flux:select.option value="">— Not set —</flux:select.option>
+                            <flux:select.option value="male">Male</flux:select.option>
+                            <flux:select.option value="female">Female</flux:select.option>
+                        </flux:select>
+                        <flux:error name="sex" />
+                    </flux:field>
+
+                    <flux:field>
+                        <flux:label>Height (cm)</flux:label>
+                        <flux:input wire:model="heightCm" type="number" step="1" min="100" max="250" inputmode="numeric" placeholder="e.g. 178" />
+                        <flux:error name="heightCm" />
+                    </flux:field>
+
+                    <flux:field>
+                        <flux:label>Date of birth</flux:label>
+                        <flux:input wire:model="birthDate" type="date" />
+                        <flux:error name="birthDate" />
+                    </flux:field>
+
+                    <flux:field>
+                        <flux:label>Activity level</flux:label>
+                        <flux:select wire:model="activityLevel">
+                            <flux:select.option value="">— Not set —</flux:select.option>
+                            <flux:select.option value="sedentary">Sedentary (desk job, little exercise)</flux:select.option>
+                            <flux:select.option value="light">Light (exercise 1–3 days a week)</flux:select.option>
+                            <flux:select.option value="moderate">Moderate (exercise 3–5 days a week)</flux:select.option>
+                            <flux:select.option value="very">Very active (hard exercise 6–7 days a week)</flux:select.option>
+                            <flux:select.option value="extra">Extra active (physical job plus training)</flux:select.option>
+                        </flux:select>
+                        <flux:error name="activityLevel" />
+                    </flux:field>
+                </div>
+
+                <flux:switch wire:model="restDayTargets" label="Lower carbs on rest days" description="On rest days in your schedule, carbs drop by 15% and calories follow." />
+            </div>
 
             <flux:field>
                 <flux:label>Timezone</flux:label>

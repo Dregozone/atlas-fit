@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\BodyWeightGoal;
+use App\Services\HealthGuardrails;
 use App\Services\WeightUnit;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -63,6 +64,17 @@ new #[Title('Body Weight Goals')] class extends Component {
         ];
     }
 
+    /**
+     * Warnings about an unsafe calorie target or weight-loss pace.
+     *
+     * @return array<string, string>
+     */
+    #[Computed]
+    public function healthWarnings(): array
+    {
+        return app(HealthGuardrails::class)->warningsFor(auth()->user()->fresh());
+    }
+
     public function saveGoals(): void
     {
         $this->validate();
@@ -79,6 +91,7 @@ new #[Title('Body Weight Goals')] class extends Component {
 
         $this->isEdit = true;
         $this->showSuccess = true;
+        unset($this->healthWarnings);
 
         $this->dispatch('celebrate', message: 'Goals locked in — time to make it happen!', big: true);
     }
@@ -94,6 +107,12 @@ new #[Title('Body Weight Goals')] class extends Component {
             </flux:button>
         </x-slot:actions>
     </x-ui.page-header>
+
+    @foreach($this->healthWarnings as $kind => $warning)
+        <flux:callout icon="exclamation-triangle" color="amber" wire:key="warning-{{ $kind }}" data-test="health-warning">
+            <flux:callout.text>{{ $warning }}</flux:callout.text>
+        </flux:callout>
+    @endforeach
 
     <div class="grid items-start gap-6 lg:grid-cols-5">
         <flux:card class="!rounded-2xl lg:col-span-3">
@@ -161,4 +180,6 @@ new #[Title('Body Weight Goals')] class extends Component {
             </ol>
         </flux:card>
     </div>
+
+    <x-ui.medical-disclaimer />
 </div>
