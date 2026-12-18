@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * A user's one-rep max for an exercise, entered by them (manual) or estimated from a logged set.
  */
-#[Fillable(['user_id', 'equipment', 'one_rep_max_lbs', 'source'])]
+#[Fillable(['user_id', 'equipment', 'one_rep_max_lbs', 'source', 'suggestion_based_on_id'])]
 class TrainingMax extends Model
 {
     /** @use HasFactory<TrainingMaxFactory> */

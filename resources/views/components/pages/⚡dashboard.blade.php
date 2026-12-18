@@ -2,9 +2,11 @@
 
 use App\Models\Consumed;
 use App\Models\CompletedWorkout;
+use App\Models\Workout;
 use App\Services\AchievementProgress;
 use App\Services\DailyIntake;
 use App\Services\MacroTargets;
+use App\Services\OverloadSuggestions;
 use App\Services\TrainingMaxes;
 use App\Services\UserClock;
 use App\Services\UserSchedule;
@@ -95,6 +97,42 @@ new #[Title('Dashboard')] class extends Component {
     public function personalBests(): array
     {
         return $this->trainingMaxes->benchmarkBests();
+    }
+
+    /**
+     * Progressive overload advice for today's exercises, keyed by workout id.
+     *
+     * @return array<int, array{type: string, equipment: string, based_on_id: int, last_weight: float, suggested_weight: float, sets: int, reps: int, message: string}>
+     */
+    #[Computed]
+    public function overloadSuggestions(): array
+    {
+        $suggestions = new OverloadSuggestions(auth()->user());
+
+        return collect($this->todaySchedule['primary_exercises'])
+            ->concat($this->todaySchedule['secondary_exercises'])
+            ->mapWithKeys(fn (Workout $workout) => [$workout->id => $suggestions->for($workout)])
+            ->filter()
+            ->all();
+    }
+
+    /**
+     * Applies an overload suggestion to the user's training max for the exercise.
+     */
+    public function acceptSuggestion(int $workoutId): void
+    {
+        $workout = Workout::findOrFail($workoutId);
+        $suggestion = $this->overloadSuggestions[$workout->id] ?? null;
+
+        if (! $suggestion || ! (new OverloadSuggestions(auth()->user()))->accept($workout, $this->todaySchedule['rotation'])) {
+            return;
+        }
+
+        unset($this->overloadSuggestions, $this->trainingMaxes, $this->personalBests);
+
+        $this->dispatch('celebrate', message: $suggestion['type'] === OverloadSuggestions::TYPE_DELOAD
+            ? 'Training max lowered — time to build back up.'
+            : 'Training max raised — go get it!');
     }
 
     #[Computed]
@@ -271,7 +309,8 @@ new #[Title('Dashboard')] class extends Component {
                                 <p class="mb-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300">{{ $listLabel }}</p>
                                 <ol class="space-y-2">
                                     @foreach($today[$listKey] as $ex)
-                                        <li class="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
+                                        <li class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
+                                            <div class="flex items-center gap-3">
                                             <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" aria-hidden="true">{{ $loop->iteration }}</span>
                                             <div class="min-w-0 flex-1">
                                                 <p class="text-sm font-medium"><x-ui.exercise-name :workout="$ex" /></p>
@@ -289,6 +328,14 @@ new #[Title('Dashboard')] class extends Component {
                                                         <flux:link :href="route('settings.training-maxes')" wire:navigate class="text-xs">Set your max</flux:link>
                                                     </span>
                                                 @endif
+                                            @endif
+                                            </div>
+                                            @if($suggestion = $this->overloadSuggestions[$ex->id] ?? null)
+                                                <div class="mt-2 flex items-start gap-2 rounded-lg border p-2 text-xs {{ $suggestion['type'] === 'deload' ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300' : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300' }}" data-test="overload-suggestion">
+                                                    <flux:icon :icon="$suggestion['type'] === 'deload' ? 'arrow-trending-down' : 'arrow-trending-up'" variant="micro" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                                                    <span class="min-w-0 flex-1">{{ $suggestion['message'] }}</span>
+                                                    <flux:button size="xs" wire:click="acceptSuggestion({{ $ex->id }})" class="shrink-0">{{ $suggestion['type'] === 'deload' ? 'Deload' : 'Raise my max' }}</flux:button>
+                                                </div>
                                             @endif
                                         </li>
                                     @endforeach

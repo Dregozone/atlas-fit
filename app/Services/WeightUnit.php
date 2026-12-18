@@ -67,9 +67,9 @@ class WeightUnit
      */
     public function number(float $lbs, int $precision = 1): string
     {
-        $value = $this->fromLbs($lbs, $precision);
+        $formatted = number_format($this->fromLbs($lbs, $precision), $precision, '.', ',');
 
-        return rtrim(rtrim(number_format($value, $precision, '.', ','), '0'), '.');
+        return $precision > 0 ? rtrim(rtrim($formatted, '0'), '.') : $formatted;
     }
 
     /**

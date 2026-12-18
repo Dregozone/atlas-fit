@@ -3,10 +3,11 @@
 use App\Models\Workout;
 use App\Models\CompletedWorkout;
 use App\Services\AchievementProgress;
-use App\Services\OneRepMax;
 use App\Services\TrainingMaxes;
 use App\Services\UserClock;
+use App\Services\UserSchedule;
 use App\Services\WeightUnit;
+use App\Services\WorkoutLog;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -24,8 +25,19 @@ new #[Title('Workouts')] class extends Component {
      */
     public float $weight = 0;
 
+    /** Whether the sets are logged one row each instead of as one line. */
+    public bool $logIndividually = false;
+
+    /** @var list<array{reps: int|string, weight: float|string}> One row per set, weights in the user's unit. */
+    public array $setRows = [];
+
+    public string $notes = '';
+
+    /** How hard it felt, 1–10 (optional). */
+    public ?int $rpe = null;
+
     /** Heaviest weight that can be logged, in lbs. */
-    public const MAX_WEIGHT_LBS = 2000;
+    public const MAX_WEIGHT_LBS = WorkoutLog::MAX_WEIGHT_LBS;
 
     public bool $showSuccess = false;
 
@@ -55,37 +67,84 @@ new #[Title('Workouts')] class extends Component {
     {
         return CompletedWorkout::where('user_id', auth()->id())
             ->where('is_deleted', false)
+            ->with('completedSets')
             ->orderByDesc('created_at')
             ->take(10)
             ->get();
     }
 
+    /**
+     * Expands the quick entry into one row per set, pre-filled with today's plan for the exercise
+     * when there is one, otherwise with the sets, reps and weight already entered.
+     */
+    public function updatedLogIndividually(bool $logIndividually): void
+    {
+        if (! $logIndividually || $this->setRows !== []) {
+            return;
+        }
+
+        [$sets, $reps, $weight] = $this->plannedSetFor($this->equipment) ?? [$this->sets, $this->reps, $this->weight];
+
+        $this->setRows = array_fill(0, max(1, min($sets, WorkoutLog::MAX_INDIVIDUAL_SETS)), ['reps' => $reps, 'weight' => $weight]);
+    }
+
+    public function addSetRow(): void
+    {
+        if (count($this->setRows) >= WorkoutLog::MAX_INDIVIDUAL_SETS) {
+            return;
+        }
+
+        $this->setRows[] = end($this->setRows) ?: ['reps' => $this->reps, 'weight' => $this->weight];
+    }
+
+    public function removeSetRow(int $index): void
+    {
+        unset($this->setRows[$index]);
+        $this->setRows = array_values($this->setRows);
+    }
+
+    /**
+     * Today's planned sets, reps and target weight (in the user's unit) for an exercise, when the
+     * user has a rotation this week and the exercise is in the programme.
+     *
+     * @return array{0: int, 1: int, 2: float}|null
+     */
+    private function plannedSetFor(string $equipment): ?array
+    {
+        $workout = Workout::where('equipment', $equipment)->first();
+        $rotation = (new UserSchedule(auth()->user()))->rotationFor($this->clock->today());
+
+        if (! $workout || ! $rotation) {
+            return null;
+        }
+
+        $target = (new TrainingMaxes(auth()->user()))->targetWeightFor($workout, $rotation);
+
+        return [(int) $rotation->sets, (int) $rotation->reps, $target !== null ? $this->unit->fromLbs($target) : $this->weight];
+    }
+
     public function logWorkout(): void
     {
-        $this->validate([
-            'equipment' => 'required|string|max:255',
-            'sets' => 'required|integer|min:1|max:100',
-            'reps' => 'required|integer|min:1|max:100',
-            'weight' => 'required|numeric|min:0|max:'.$this->unit->fromLbs(self::MAX_WEIGHT_LBS),
-        ]);
+        $this->validate(WorkoutLog::rules($this->unit, $this->logIndividually), [], WorkoutLog::attributes());
 
         $achievements = app(AchievementProgress::class);
         $unlockedBefore = $achievements->unlockedIds(auth()->user());
 
-        $loggedSet = CompletedWorkout::create([
-            'user_id' => auth()->id(),
+        $loggedSet = app(WorkoutLog::class)->save(auth()->user(), [
             'equipment' => $this->equipment,
             'sets' => $this->sets,
             'reps' => $this->reps,
             'weight' => $this->unit->toLbs($this->weight),
-            'is_deleted' => false,
+            'notes' => $this->notes,
+            'rpe' => $this->rpe,
+            'set_rows' => $this->logIndividually
+                ? array_map(fn (array $row) => ['reps' => (int) $row['reps'], 'weight' => $this->unit->toLbs((float) $row['weight'])], $this->setRows)
+                : null,
         ]);
 
         $newPersonalBest = $this->newPersonalBestMessage($loggedSet);
 
-        $this->reset(['equipment', 'sets', 'reps', 'weight']);
-        $this->sets = 3;
-        $this->reps = 5;
+        $this->reset(['equipment', 'sets', 'reps', 'weight', 'logIndividually', 'setRows', 'notes', 'rpe']);
         $this->showSuccess = true;
         unset($this->recentWorkouts);
 
@@ -101,28 +160,33 @@ new #[Title('Workouts')] class extends Component {
     }
 
     /**
-     * Raises the user's training max if the set implies a higher one, and returns a celebration
-     * message when the set is a new best estimated 1RM for a benchmark lift.
+     * Raises the user's training max if the best set implies a higher one, and returns a celebration
+     * message when it is a new best estimated 1RM for a benchmark lift.
      */
     private function newPersonalBestMessage(CompletedWorkout $loggedSet): ?string
     {
+        $bestSet = $loggedSet->bestSet();
+
+        if (! $bestSet) {
+            return null;
+        }
+
         $trainingMaxes = new TrainingMaxes(auth()->user());
-        $trainingMaxes->recordSet($loggedSet->equipment, (float) $loggedSet->weight, (int) $loggedSet->reps);
+        $trainingMaxes->recordSet($loggedSet->equipment, $bestSet['weight'], $bestSet['reps']);
 
         $liftName = array_search($loggedSet->equipment, TrainingMaxes::BENCHMARK_LIFTS, true);
 
-        if ($liftName === false || $loggedSet->weight <= 0) {
+        if ($liftName === false) {
             return null;
         }
 
-        $estimate = OneRepMax::estimate((float) $loggedSet->weight, (int) $loggedSet->reps);
         $previousBest = $trainingMaxes->bestEstimateFor($loggedSet->equipment, exceptCompletedWorkoutId: $loggedSet->id);
 
-        if ($previousBest && $previousBest['e1rm'] >= $estimate) {
+        if ($previousBest && $previousBest['e1rm'] >= $bestSet['e1rm']) {
             return null;
         }
 
-        return 'New PB: '.strtolower($liftName).' e1RM '.$this->unit->format($estimate, 0).'!';
+        return 'New PB: '.strtolower($liftName).' e1RM '.$this->unit->format($bestSet['e1rm'], 0).'!';
     }
 
     public function deleteWorkout(int $id): void
@@ -174,6 +238,41 @@ new #[Title('Workouts')] class extends Component {
                     <flux:error name="equipment" />
                 </flux:field>
 
+                @php
+                    $unitLabel = $this->unit->label();
+                    $weightStep = $this->unit->step();
+                    $maxWeight = $this->unit->fromLbs($this::MAX_WEIGHT_LBS);
+                @endphp
+
+                <flux:switch wire:model.live="logIndividually" label="Log sets individually" description="One row per set, for when reps or weight change between sets." align="left" />
+
+                @if($logIndividually)
+                    <div class="space-y-2" role="group" aria-label="Sets">
+                        <div class="grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                            <span>Set</span><span>Reps</span><span>Weight ({{ $unitLabel }})</span><span class="sr-only">Remove</span>
+                        </div>
+                        @foreach($setRows as $index => $row)
+                            <div wire:key="set-row-{{ $index }}" class="grid grid-cols-[2rem_1fr_1fr_2rem] items-start gap-2">
+                                <span class="pt-2 text-center text-sm font-semibold tabular-nums text-zinc-600 dark:text-zinc-400">{{ $index + 1 }}</span>
+                                <flux:field>
+                                    <flux:input wire:model="setRows.{{ $index }}.reps" type="number" min="1" max="100" :aria-label="'Set '.($index + 1).' reps'" class="[&_input]:text-center" />
+                                    <flux:error name="setRows.{{ $index }}.reps" />
+                                </flux:field>
+                                <flux:field>
+                                    <flux:input wire:model="setRows.{{ $index }}.weight" type="number" min="0" step="{{ $weightStep }}" :aria-label="'Set '.($index + 1).' weight'" class="[&_input]:text-center" />
+                                    <flux:error name="setRows.{{ $index }}.weight" />
+                                </flux:field>
+                                @if(count($setRows) > 1)
+                                    <flux:button type="button" size="sm" variant="ghost" icon="x-mark" wire:click="removeSetRow({{ $index }})" :aria-label="'Remove set '.($index + 1)" />
+                                @endif
+                            </div>
+                        @endforeach
+                        <flux:error name="setRows" />
+                        @if(count($setRows) < \App\Services\WorkoutLog::MAX_INDIVIDUAL_SETS)
+                            <flux:button type="button" size="sm" variant="subtle" icon="plus" wire:click="addSetRow">Add set</flux:button>
+                        @endif
+                    </div>
+                @else
                 <div class="grid grid-cols-2 gap-4">
                     @foreach(['sets' => ['Sets', 1, 1, 100], 'reps' => ['Reps', 1, 1, 100]] as $field => [$label, $stepBy, $min, $max])
                         <flux:field>
@@ -188,11 +287,6 @@ new #[Title('Workouts')] class extends Component {
                     @endforeach
                 </div>
 
-                @php
-                    $unitLabel = $this->unit->label();
-                    $weightStep = $this->unit->step();
-                    $maxWeight = $this->unit->fromLbs($this::MAX_WEIGHT_LBS);
-                @endphp
                 <flux:field>
                     <flux:label>Weight ({{ $unitLabel }})</flux:label>
                     <div class="flex items-center gap-1.5">
@@ -210,9 +304,23 @@ new #[Title('Workouts')] class extends Component {
                     <flux:error name="weight" />
                 </flux:field>
 
+                @endif
+
+                <div class="grid grid-cols-[1fr_7rem] gap-4">
+                    <flux:input wire:model="notes" label="Notes" placeholder="Optional, e.g. felt strong" maxlength="1000" />
+                    <flux:select wire:model="rpe" label="Effort (RPE)" placeholder="—">
+                        <flux:select.option value="">—</flux:select.option>
+                        @foreach(range(10, 1) as $effort)
+                            <flux:select.option :value="$effort">{{ $effort }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                </div>
+
                 <div class="flex items-center justify-between rounded-xl bg-zinc-50 px-4 py-3 text-sm dark:bg-white/5" aria-live="polite">
                     <span class="text-zinc-600 dark:text-zinc-400">Total volume</span>
-                    <span class="font-bold tabular-nums" x-text="(Number($wire.sets) * Number($wire.reps) * Number($wire.weight)).toLocaleString() + ' {{ $unitLabel }}'"></span>
+                    <span class="font-bold tabular-nums" x-text="($wire.logIndividually
+                        ? $wire.setRows.reduce((total, row) => total + Number(row.reps) * Number(row.weight), 0)
+                        : Number($wire.sets) * Number($wire.reps) * Number($wire.weight)).toLocaleString() + ' {{ $unitLabel }}'"></span>
                 </div>
 
                 <flux:button type="submit" variant="primary" icon="check" class="w-full">
@@ -226,7 +334,10 @@ new #[Title('Workouts')] class extends Component {
         <flux:card class="!rounded-2xl lg:col-span-3">
             <div class="mb-5 flex items-center justify-between gap-3">
                 <flux:heading size="lg" level="2">Recent Workouts (Last 10)</flux:heading>
-                <flux:button :href="route('schedule')" wire:navigate size="sm" variant="ghost" icon="calendar-days">Schedule</flux:button>
+                <div class="flex flex-wrap gap-1">
+                    <flux:button :href="route('workouts.history')" wire:navigate size="sm" variant="ghost" icon="clock">See all history</flux:button>
+                    <flux:button :href="route('progress')" wire:navigate size="sm" variant="ghost" icon="chart-bar">Progress</flux:button>
+                </div>
             </div>
 
             @if($this->recentWorkouts->isEmpty())
@@ -248,9 +359,7 @@ new #[Title('Workouts')] class extends Component {
                                         </div>
                                         <div class="min-w-0 flex-1">
                                             <p class="font-medium"><x-ui.exercise-name :equipment="$workout->equipment" /></p>
-                                            <p class="text-sm tabular-nums text-zinc-600 dark:text-zinc-400">
-                                                {{ $workout->sets }} sets × {{ $workout->reps }} reps · <span class="font-semibold text-zinc-900 dark:text-white">{{ $this->unit->format((float) $workout->weight) }}</span>
-                                            </p>
+                                            <x-ui.workout-summary :workout="$workout" :unit="$this->unit" />
                                         </div>
                                         <span class="hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400">{{ $this->clock->local($workout->created_at)->format('d M') }}</span>
                                         <flux:button
