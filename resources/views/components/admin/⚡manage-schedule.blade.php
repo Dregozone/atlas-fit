@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Day;
+use App\Models\Programme;
 use App\Models\Rotation;
 use App\Models\WorkoutSession;
 use App\Models\Workout;
@@ -13,6 +14,12 @@ new #[Title('Manage Schedule')] class extends Component {
 
     // Active tab
     public string $activeTab = 'rotations';
+
+    /** The programme being edited. */
+    public ?int $programmeId = null;
+
+    /** Name for a new programme copied from the one being edited. */
+    public string $copyName = '';
 
     // Rotation editing
     public ?int $editingRotationId = null;
@@ -91,18 +98,43 @@ new #[Title('Manage Schedule')] class extends Component {
     public function mount(): void
     {
         $this->authorize('manage-schedule');
+
+        $this->programmeId = Programme::default()->id;
+    }
+
+    #[Computed]
+    public function programmes()
+    {
+        return Programme::orderByDesc('is_default')->orderBy('name')->get();
+    }
+
+    #[Computed]
+    public function programme(): Programme
+    {
+        return $this->programmes->firstWhere('id', $this->programmeId) ?? Programme::default();
+    }
+
+    /**
+     * Switching programme closes any open edit.
+     */
+    public function updatedProgrammeId(): void
+    {
+        $this->authorize('manage-schedule');
+
+        $this->reset(['editingRotationId', 'editingDayId', 'editingWorkoutId', 'successMessage']);
+        unset($this->programme, $this->rotations, $this->sessions, $this->days, $this->workouts);
     }
 
     #[Computed]
     public function rotations()
     {
-        return Rotation::orderBy('week')->get();
+        return Rotation::where('programme_id', $this->programme->id)->orderBy('week')->get();
     }
 
     #[Computed]
     public function sessions()
     {
-        return WorkoutSession::orderBy('session')->get();
+        return WorkoutSession::where('programme_id', $this->programme->id)->orderBy('session')->get();
     }
 
     #[Computed]
@@ -110,13 +142,31 @@ new #[Title('Manage Schedule')] class extends Component {
     {
         $order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-        return Day::all()->sortBy(fn ($d) => array_search($d->day, $order));
+        return Day::where('programme_id', $this->programme->id)->get()->sortBy(fn ($d) => array_search($d->day, $order));
     }
 
     #[Computed]
     public function workouts()
     {
-        return Workout::orderBy('session')->orderBy('exercise_no')->get();
+        return Workout::where('programme_id', $this->programme->id)->orderBy('session')->orderBy('exercise_no')->get();
+    }
+
+    /**
+     * Creates a new programme as a copy of the one being edited, and switches to editing it.
+     */
+    public function copyProgramme(): void
+    {
+        $this->authorize('manage-schedule');
+
+        $this->validate(['copyName' => ['required', 'string', 'max:100', 'unique:programmes,name']], attributes: ['copyName' => 'programme name']);
+
+        $copy = $this->programme->copyAs($this->copyName);
+
+        $this->reset('copyName');
+        unset($this->programmes);
+        $this->programmeId = $copy->id;
+        $this->updatedProgrammeId();
+        $this->successMessage = "Created {$copy->name}. You're now editing it.";
     }
 
     // ── Rotation CRUD ─────────────────────────────────────────────────────────
@@ -125,7 +175,7 @@ new #[Title('Manage Schedule')] class extends Component {
     {
         $this->authorize('manage-schedule');
 
-        $rotation = Rotation::findOrFail($id);
+        $rotation = $this->programme->rotations()->findOrFail($id);
         $this->editingRotationId = $id;
         $this->rotationWeek = $rotation->week;
         $this->rotationProgram = $rotation->program;
@@ -144,7 +194,7 @@ new #[Title('Manage Schedule')] class extends Component {
         $this->validateOnly('rotationReps');
         $this->validateOnly('rotationWeightPercent');
 
-        Rotation::findOrFail($this->editingRotationId)->update([
+        $this->programme->rotations()->findOrFail($this->editingRotationId)->update([
             'week' => $this->rotationWeek,
             'program' => $this->rotationProgram,
             'sets' => $this->rotationSets,
@@ -168,7 +218,7 @@ new #[Title('Manage Schedule')] class extends Component {
     {
         $this->authorize('manage-schedule');
 
-        $day = Day::findOrFail($id);
+        $day = $this->programme->days()->findOrFail($id);
         $this->editingDayId = $id;
         $this->dayName = $day->day;
         $this->daySession = $day->session ?? '';
@@ -180,7 +230,7 @@ new #[Title('Manage Schedule')] class extends Component {
 
         $this->validateOnly('dayName');
 
-        Day::findOrFail($this->editingDayId)->update([
+        $this->programme->days()->findOrFail($this->editingDayId)->update([
             'day' => $this->dayName,
             'session' => $this->daySession ?: null,
         ]);
@@ -201,7 +251,7 @@ new #[Title('Manage Schedule')] class extends Component {
     {
         $this->authorize('manage-schedule');
 
-        $workout = Workout::findOrFail($id);
+        $workout = $this->programme->workouts()->findOrFail($id);
         $this->editingWorkoutId = $id;
         $this->workoutSession = $workout->session;
         $this->workoutEquipment = $workout->equipment;
@@ -228,7 +278,7 @@ new #[Title('Manage Schedule')] class extends Component {
         $this->validateOnly('workoutVideoUrl');
         $this->validateOnly('workoutIsAlternative');
 
-        Workout::findOrFail($this->editingWorkoutId)->update([
+        $this->programme->workouts()->findOrFail($this->editingWorkoutId)->update([
             'session' => $this->workoutSession,
             'equipment' => $this->workoutEquipment,
             'exercise_no' => $this->workoutExerciseNo,
@@ -259,6 +309,28 @@ new #[Title('Manage Schedule')] class extends Component {
         @if($successMessage)
             <x-ui.success-banner wire:key="admin-success-{{ md5($successMessage.$editingRotationId.$editingDayId.$editingWorkoutId) }}">{{ $successMessage }}</x-ui.success-banner>
         @endif
+
+        <flux:card class="!rounded-2xl">
+            <div class="flex flex-col gap-4 md:flex-row md:items-end">
+                <flux:field class="md:w-72">
+                    <flux:label>Programme</flux:label>
+                    <flux:select wire:model.live="programmeId" data-test="programme-selector">
+                        @foreach($this->programmes as $programmeOption)
+                            <flux:select.option :value="$programmeOption->id">{{ $programmeOption->name }}{{ $programmeOption->is_default ? ' (default)' : '' }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                </flux:field>
+                <form wire:submit="copyProgramme" class="flex flex-1 flex-col gap-2 sm:flex-row sm:items-end">
+                    <flux:field class="flex-1">
+                        <flux:label>Copy {{ $this->programme->name }} as a new programme</flux:label>
+                        <flux:input wire:model="copyName" placeholder="New programme name" />
+                        <flux:error name="copyName" />
+                    </flux:field>
+                    <flux:button type="submit" icon="document-duplicate">Copy</flux:button>
+                </form>
+            </div>
+            <flux:text class="mt-3 text-sm">{{ $this->programme->level }} · {{ $this->programme->days_per_week }} days a week. {{ $this->programme->description }}</flux:text>
+        </flux:card>
 
         <flux:tab.group>
             <flux:tabs wire:model="activeTab">
