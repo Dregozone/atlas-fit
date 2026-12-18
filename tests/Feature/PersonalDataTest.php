@@ -21,7 +21,8 @@ function giveUserDataInEveryTable(User $user, string $marker): void
     $mealItem = MealItem::create(['name' => "{$marker} oats", 'carbs' => 27, 'protein' => 5, 'fat' => 3, 'calories' => 150]);
     $workout = Workout::create(['session' => 'Push', 'exercise_no' => 1, 'equipment' => "{$marker} press"]);
 
-    CompletedWorkout::create(['user_id' => $user->id, 'equipment' => "{$marker} squat", 'sets' => 5, 'reps' => 5, 'weight' => 185]);
+    $squat = CompletedWorkout::create(['user_id' => $user->id, 'equipment' => "{$marker} squat", 'sets' => 5, 'reps' => 5, 'weight' => 185]);
+    $squat->completedSets()->createMany([['set_no' => 1, 'reps' => 5, 'weight' => 185], ['set_no' => 2, 'reps' => 4, 'weight' => 185]]);
     CompletedWorkout::create(['user_id' => $user->id, 'equipment' => "{$marker} bench", 'sets' => 3, 'reps' => 8, 'weight' => 135, 'is_deleted' => true]);
     Consumed::create(['user_id' => $user->id, 'meal_item_id' => $mealItem->id, 'quantity' => 2]);
     BodyWeight::create(['user_id' => $user->id, 'weight_in_lbs' => 180.5]);
@@ -73,11 +74,13 @@ test('the export contains the user\'s own data and none of another user\'s', fun
     $response->assertOk()->assertDownload();
     $files = readExportZip($response->streamedContent());
     $data = json_decode($files['data.json'], true);
-    expect(array_keys($files))->toContain('data.json', 'profile.csv', 'workouts.csv', 'food_diary.csv', 'weigh_ins.csv', 'body_weight_goal.csv', 'schedule_days.csv', 'excluded_workouts.csv', 'training_maxes.csv', 'logins.csv', 'api_tokens.csv')
+    expect(array_keys($files))->toContain('data.json', 'profile.csv', 'workouts.csv', 'workout_sets.csv', 'food_diary.csv', 'weigh_ins.csv', 'body_weight_goal.csv', 'schedule_days.csv', 'excluded_workouts.csv', 'training_maxes.csv', 'logins.csv', 'api_tokens.csv')
         ->and(implode("\n", $files))->not->toContain('Theirs')->not->toContain('someone-else@example.com');
     expect($data['profile'][0])->toMatchArray(['name' => 'Alex Owner', 'email' => 'alex@example.com'])->not->toHaveKey('password');
     expect($data['workouts'])->toHaveCount(2)
         ->and(collect($data['workouts'])->firstWhere('equipment', 'Mine bench')['is_deleted'])->toEqual(1);
+    expect($data['workout_sets'])->toHaveCount(2)
+        ->and($data['workout_sets'][1])->toMatchArray(['set_no' => 2, 'reps' => 4]);
     expect($data['food_diary'][0])->toMatchArray(['food' => 'Mine oats', 'quantity' => 2, 'protein_per_serving' => 5]);
     expect($data['weigh_ins'][0]['weight_in_lbs'])->toEqual(180.5);
     expect($data['body_weight_goal'])->toHaveCount(1);
@@ -86,8 +89,8 @@ test('the export contains the user\'s own data and none of another user\'s', fun
     expect($data['training_maxes'][0]['equipment'])->toBe('Mine deadlift');
     expect($data['logins'])->toHaveCount(1);
     expect($data['api_tokens'][0])->toMatchArray(['name' => 'Mine token'])->not->toHaveKey('token');
-    expect($files['workouts.csv'])->toStartWith('id,equipment,sets,reps,weight,is_deleted,created_at,updated_at')
-        ->toContain('"Mine squat",5,5,185,0');
+    expect($files['workouts.csv'])->toStartWith('id,equipment,sets,reps,weight,notes,rpe,is_deleted,created_at,updated_at')
+        ->toContain('"Mine squat",5,5,185,,,0');
 });
 
 test('downloads are rate limited', function () {

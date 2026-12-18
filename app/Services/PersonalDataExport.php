@@ -43,7 +43,15 @@ class PersonalDataExport
                 DB::table('completed_workouts')
                     ->where('user_id', $user->id)
                     ->orderBy('created_at')
-                    ->select('id', 'equipment', 'sets', 'reps', 'weight', 'is_deleted', 'created_at', 'updated_at')
+                    ->select('id', 'equipment', 'sets', 'reps', 'weight', 'notes', 'rpe', 'is_deleted', 'created_at', 'updated_at')
+            ),
+            'workout_sets' => $this->rows(
+                DB::table('completed_sets')
+                    ->join('completed_workouts', 'completed_workouts.id', '=', 'completed_sets.completed_workout_id')
+                    ->where('completed_workouts.user_id', $user->id)
+                    ->orderBy('completed_sets.completed_workout_id')
+                    ->orderBy('completed_sets.set_no')
+                    ->select('completed_sets.completed_workout_id as workout_id', 'completed_sets.set_no', 'completed_sets.reps', 'completed_sets.weight')
             ),
             'food_diary' => $this->rows(
                 DB::table('consumeds')
