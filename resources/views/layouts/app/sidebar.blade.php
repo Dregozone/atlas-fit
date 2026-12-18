@@ -2,9 +2,10 @@
     $primaryNavigation = [
         ['route' => 'dashboard', 'match' => 'dashboard', 'icon' => 'home', 'label' => __('Today'), 'short' => __('Today')],
         ['route' => 'schedule', 'match' => 'schedule', 'icon' => 'calendar-days', 'label' => __('Schedule'), 'short' => __('Plan')],
-        ['route' => 'workouts', 'match' => 'workouts', 'icon' => 'bolt', 'label' => __('Workouts'), 'short' => __('Train')],
+        ['route' => 'workouts', 'match' => 'workouts*', 'icon' => 'bolt', 'label' => __('Workouts'), 'short' => __('Train')],
         ['route' => 'nutrition', 'match' => 'nutrition', 'icon' => 'fire', 'label' => __('Nutrition'), 'short' => __('Fuel')],
         ['route' => 'weight', 'match' => 'weight*', 'icon' => 'scale', 'label' => __('Weight'), 'short' => __('Weight')],
+        ['route' => 'progress', 'match' => 'progress', 'icon' => 'chart-bar', 'label' => __('Progress'), 'short' => __('Progress'), 'in_tab_bar' => false],
     ];
 @endphp
 <!DOCTYPE html>
@@ -121,7 +122,7 @@
         <!-- Mobile bottom tab bar -->
         <nav class="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden dark:border-white/10 dark:bg-zinc-900/90" aria-label="{{ __('Primary') }}">
             <ul class="mx-auto grid max-w-lg grid-cols-5">
-                @foreach($primaryNavigation as $item)
+                @foreach(array_filter($primaryNavigation, fn (array $item) => $item['in_tab_bar'] ?? true) as $item)
                     @php $isCurrent = request()->routeIs($item['match']); @endphp
                     <li>
                         <a href="{{ route($item['route']) }}" wire:navigate
