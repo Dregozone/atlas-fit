@@ -18,7 +18,13 @@ class MealItemFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'user_id' => null,
+            'name' => fake()->unique()->words(2, true),
+            'carbs' => fake()->numberBetween(0, 60),
+            'protein' => fake()->numberBetween(0, 40),
+            'fat' => fake()->numberBetween(0, 25),
+            'calories' => fake()->numberBetween(50, 600),
+            'is_active' => true,
         ];
     }
 }

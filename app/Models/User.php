@@ -91,6 +91,30 @@ class User extends Authenticatable
         return $this->hasMany(Consumed::class);
     }
 
+    /**
+     * Foods the user has starred to keep at the top of the catalogue.
+     */
+    public function favouriteMealItems(): BelongsToMany
+    {
+        return $this->belongsToMany(MealItem::class, 'favourite_meal_items')->withTimestamps();
+    }
+
+    /**
+     * Meals the user has saved to log again in one tap.
+     */
+    public function savedMeals(): HasMany
+    {
+        return $this->hasMany(SavedMeal::class);
+    }
+
+    /**
+     * Foods the user added for themselves.
+     */
+    public function mealItems(): HasMany
+    {
+        return $this->hasMany(MealItem::class);
+    }
+
     public function bodyWeights()
     {
         return $this->hasMany(BodyWeight::class);
