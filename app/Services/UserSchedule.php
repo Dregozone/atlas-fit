@@ -70,6 +70,25 @@ class UserSchedule
         return $sessionKey ? WorkoutSession::where('session', $sessionKey)->first() : null;
     }
 
+    /**
+     * The exercises the user trains on the given weekday, primary muscle group first, then secondary.
+     * Empty on a rest day.
+     *
+     * @return Collection<int, Workout>
+     */
+    public function workoutsFor(string $dayName): Collection
+    {
+        $session = $this->sessionFor($dayName);
+
+        if (! $session) {
+            return collect();
+        }
+
+        return $this->includedWorkoutsFor($session->primary_muscle_group)
+            ->concat($this->includedWorkoutsFor($session->secondary_muscle_group))
+            ->values();
+    }
+
     /** @var Collection<int, int>|null Substitute workout id keyed by the programme workout id it replaces. */
     private ?Collection $substitutions = null;
 

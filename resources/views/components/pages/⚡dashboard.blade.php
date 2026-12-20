@@ -187,7 +187,7 @@ new #[Title('Dashboard')] class extends Component {
                 @endif
             </flux:callout.text>
             <x-slot name="actions">
-                <flux:button :href="route('workouts')" wire:navigate variant="primary" size="sm" icon="bolt">
+                <flux:button :href="$today['is_rest_day'] ? route('workouts') : route('session')" wire:navigate variant="primary" size="sm" icon="bolt">
                     {{ $today['is_rest_day'] ? 'Log your first workout' : "Start today's session" }}
                 </flux:button>
             </x-slot>
@@ -345,8 +345,9 @@ new #[Title('Dashboard')] class extends Component {
                         @endif
                     @endforeach
                 </div>
-                <div class="mt-5 flex justify-end">
-                    <flux:button :href="route('workouts')" wire:navigate variant="primary" icon-trailing="arrow-right" size="sm">Start logging</flux:button>
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <flux:button :href="route('workouts')" wire:navigate variant="ghost" class="min-h-11">Log something else</flux:button>
+                    <flux:button :href="route('session')" wire:navigate variant="primary" icon="play" class="min-h-11" data-test="start-session">Start today's session</flux:button>
                 </div>
             @endif
         </flux:card>
