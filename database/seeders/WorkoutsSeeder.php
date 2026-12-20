@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Programme;
 use App\Models\Workout;
 use Illuminate\Database\Seeder;
 
@@ -9,9 +10,11 @@ class WorkoutsSeeder extends Seeder
 {
     public function run(): void
     {
-        Workout::truncate();
+        // Seeds the default programme only; other programmes are left alone.
+        $programmeId = Programme::default()->id;
+        Workout::where('programme_id', $programmeId)->delete();
 
-        Workout::insert([
+        Workout::insert(array_map(fn (array $row): array => [...$row, 'programme_id' => $programmeId], [
             // Chest
             ['session' => 'Chest',     'exercise_no' => 1, 'equipment' => 'Pec fly',              'weight_1rm' => 56.0,  'created_at' => now(), 'updated_at' => now()],
             ['session' => 'Chest',     'exercise_no' => 2, 'equipment' => 'Chest press',           'weight_1rm' => 50.0,  'created_at' => now(), 'updated_at' => now()],
@@ -48,6 +51,6 @@ class WorkoutsSeeder extends Seeder
             ['session' => 'Abs',       'exercise_no' => 3, 'equipment' => 'Plank',                  'weight_1rm' => 0.0,   'created_at' => now(), 'updated_at' => now()],
             ['session' => 'Abs',       'exercise_no' => 4, 'equipment' => 'Sit ups',                'weight_1rm' => 0.0,   'created_at' => now(), 'updated_at' => now()],
             ['session' => 'Abs',       'exercise_no' => 5, 'equipment' => 'Ab roller',              'weight_1rm' => 0.0,   'created_at' => now(), 'updated_at' => now()],
-        ]);
+        ]));
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Day;
+use App\Models\Programme;
 use App\Models\Rotation;
 use App\Models\User;
 use App\Models\Workout;
@@ -12,8 +13,9 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 /**
- * The shared programme as one user sees it, with their own changes applied: weekdays they
- * have moved to another session or a rest day, and exercises they have switched off.
+ * The user's programme (the default one unless they chose another) as they see it, with their own
+ * changes applied: weekdays they have moved to another session or a rest day, and exercises they
+ * have switched off or swapped.
  */
 class UserSchedule
 {
@@ -33,7 +35,48 @@ class UserSchedule
     /** @var Collection<int, Rotation>|null */
     private ?Collection $rotations = null;
 
+    private ?Programme $programme = null;
+
+    /** @var Collection<string, WorkoutSession>|null */
+    private ?Collection $sessions = null;
+
     public function __construct(public User $user) {}
+
+    /**
+     * The programme the user follows: the one they chose, otherwise the default.
+     */
+    public function programme(): Programme
+    {
+        return $this->programme ??= ($this->user->programme_id ? $this->user->programme : null) ?? Programme::default();
+    }
+
+    /**
+     * The programme's sessions, keyed by session key.
+     *
+     * @return Collection<string, WorkoutSession>
+     */
+    public function sessions(): Collection
+    {
+        return $this->sessions ??= WorkoutSession::where('programme_id', $this->programme()->id)->orderBy('session')->get()->keyBy('session');
+    }
+
+    /**
+     * The programme's 3-week rotation, week 1 first.
+     *
+     * @return Collection<int, Rotation>
+     */
+    public function rotations(): Collection
+    {
+        return $this->rotations ??= Rotation::where('programme_id', $this->programme()->id)->orderBy('week')->get()->keyBy('week');
+    }
+
+    /**
+     * Whether the exercise is one of the programme's own (not an alternative, nor another programme's).
+     */
+    public function isInProgramme(Workout $workout): bool
+    {
+        return ! $workout->is_alternative && (int) $workout->programme_id === (int) $this->programme()->id;
+    }
 
     /**
      * The session key the user trains on the given weekday, or null for a rest day.
@@ -67,7 +110,7 @@ class UserSchedule
     {
         $sessionKey = $this->sessionKeyFor($dayName);
 
-        return $sessionKey ? WorkoutSession::where('session', $sessionKey)->first() : null;
+        return $sessionKey ? $this->sessions()->get($sessionKey) : null;
     }
 
     /**
@@ -101,7 +144,8 @@ class UserSchedule
      */
     public function includedWorkoutsFor(string $muscleGroup): Collection
     {
-        $workouts = Workout::where('session', $muscleGroup)
+        $workouts = Workout::where('programme_id', $this->programme()->id)
+            ->where('session', $muscleGroup)
             ->inProgramme()
             ->orderBy('exercise_no')
             ->get();
@@ -142,7 +186,8 @@ class UserSchedule
      */
     public function swapOptionsFor(Workout $workout): Collection
     {
-        return Workout::where('session', $workout->session)
+        return Workout::where('programme_id', $workout->programme_id)
+            ->where('session', $workout->session)
             ->where('is_alternative', true)
             ->whereNotIn('id', $this->substitutions()->except($workout->id)->values())
             ->orderBy('display_name')
@@ -206,9 +251,7 @@ class UserSchedule
      */
     public function rotationFor(CarbonInterface $localDate): ?Rotation
     {
-        $this->rotations ??= Rotation::all()->keyBy('week');
-
-        return $this->rotations->get($this->rotationWeekFor($localDate));
+        return $this->rotations()->get($this->rotationWeekFor($localDate));
     }
 
     public function hasCustomisations(): bool
@@ -229,6 +272,6 @@ class UserSchedule
      */
     private function programmeDays(): Collection
     {
-        return $this->programmeDays ??= Day::pluck('session', 'day');
+        return $this->programmeDays ??= Day::where('programme_id', $this->programme()->id)->pluck('session', 'day');
     }
 }

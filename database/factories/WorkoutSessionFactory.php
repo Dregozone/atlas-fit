@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\Programme;
 use App\Models\WorkoutSession;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -18,7 +19,10 @@ class WorkoutSessionFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'programme_id' => Programme::factory(),
+            'session' => 'a',
+            'primary_muscle_group' => 'Chest',
+            'secondary_muscle_group' => 'Back',
         ];
     }
 }
