@@ -13,6 +13,13 @@ class Consumed extends Model
     /** @use HasFactory<ConsumedFactory> */
     use HasFactory;
 
+    protected function casts(): array
+    {
+        return [
+            'quantity' => 'float',
+        ];
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);
