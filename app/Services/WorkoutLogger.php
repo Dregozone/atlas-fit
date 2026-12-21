@@ -11,23 +11,29 @@ use App\Models\User;
  */
 class WorkoutLogger
 {
-    public function __construct(private AchievementProgress $achievements) {}
+    public function __construct(private AchievementProgress $achievements, private WorkoutLog $workoutLog) {}
 
     /**
+     * Logs one line (sets × reps × weight); the weight is in lbs.
+     *
      * @return array{workout: CompletedWorkout, personal_best: string|null, achievements: list<string>}
      */
     public function log(User $user, string $equipment, int $sets, int $reps, float $weightLbs): array
     {
+        return $this->logEntry($user, ['equipment' => $equipment, 'sets' => $sets, 'reps' => $reps, 'weight' => $weightLbs]);
+    }
+
+    /**
+     * Logs a full entry, either as one line or set by set, with optional notes and RPE (weights in lbs).
+     *
+     * @param  array{equipment: string, sets?: int, reps?: int, weight?: float, notes?: string|null, rpe?: int|null, set_rows?: list<array{reps: int, weight: float}>|null}  $entry
+     * @return array{workout: CompletedWorkout, personal_best: string|null, achievements: list<string>}
+     */
+    public function logEntry(User $user, array $entry): array
+    {
         $unlockedBefore = $this->achievements->unlockedIds($user);
 
-        $workout = CompletedWorkout::create([
-            'user_id' => $user->id,
-            'equipment' => $equipment,
-            'sets' => $sets,
-            'reps' => $reps,
-            'weight' => $weightLbs,
-            'is_deleted' => false,
-        ]);
+        $workout = $this->workoutLog->save($user, $entry);
 
         return [
             'workout' => $workout,
@@ -53,27 +59,32 @@ class WorkoutLogger
     }
 
     /**
-     * Raises the user's training max if the set implies a higher one, and returns a celebration
-     * message when the set is a new best estimated 1RM for a benchmark lift.
+     * Raises the user's training max if the best set implies a higher one, and returns a celebration
+     * message when it is a new best estimated 1RM for a benchmark lift.
      */
     private function newPersonalBestMessage(User $user, CompletedWorkout $loggedSet): ?string
     {
+        $bestSet = $loggedSet->bestSet();
+
+        if (! $bestSet) {
+            return null;
+        }
+
         $trainingMaxes = new TrainingMaxes($user);
-        $trainingMaxes->recordSet($loggedSet->equipment, (float) $loggedSet->weight, (int) $loggedSet->reps);
+        $trainingMaxes->recordSet($loggedSet->equipment, $bestSet['weight'], $bestSet['reps']);
 
         $liftName = array_search($loggedSet->equipment, TrainingMaxes::BENCHMARK_LIFTS, true);
 
-        if ($liftName === false || $loggedSet->weight <= 0) {
+        if ($liftName === false) {
             return null;
         }
 
-        $estimate = OneRepMax::estimate((float) $loggedSet->weight, (int) $loggedSet->reps);
         $previousBest = $trainingMaxes->bestEstimateFor($loggedSet->equipment, exceptCompletedWorkoutId: $loggedSet->id);
 
-        if ($previousBest && $previousBest['e1rm'] >= $estimate) {
+        if ($previousBest && $previousBest['e1rm'] >= $bestSet['e1rm']) {
             return null;
         }
 
-        return 'New PB: '.strtolower($liftName).' e1RM '.$user->weightUnit()->format($estimate, 0).'!';
+        return 'New PB: '.strtolower($liftName).' e1RM '.$user->weightUnit()->format($bestSet['e1rm'], 0).'!';
     }
 }

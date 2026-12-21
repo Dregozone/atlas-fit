@@ -20,11 +20,19 @@ class CompletedWorkoutFactory extends Factory
     {
         return [
             'user_id' => User::factory(),
-            'equipment' => 'Leg press',
+            'equipment' => fake()->randomElement(['(Ben.) Squat', '(Ben.) Bench press', '(Ben.) Deadlift', '(Ben.) Overhead press']),
             'sets' => 3,
-            'reps' => 10,
-            'weight' => 100,
+            'reps' => 5,
+            'weight' => fake()->randomElement([95, 135, 185, 225]),
             'is_deleted' => false,
         ];
+    }
+
+    /**
+     * Indicate that the workout was soft deleted.
+     */
+    public function deleted(): static
+    {
+        return $this->state(fn (array $attributes) => ['is_deleted' => true]);
     }
 }

@@ -115,7 +115,7 @@ class TrainingMaxes
 
     /**
      * The best estimated 1RM from the user's logged (not deleted) sets of the given equipment, with the
-     * set it came from. Optionally ignores one logged set, for comparing a new set with the previous best.
+     * set it came from. Individually logged sets each count on their own. Optionally ignores one logged set, for comparing a new set with the previous best.
      *
      * @return array{e1rm: float, weight: float, reps: int}|null
      */
@@ -152,13 +152,10 @@ class TrainingMaxes
             ->whereIn('equipment', $equipment)
             ->when($exceptCompletedWorkoutId, fn ($query) => $query->whereKeyNot($exceptCompletedWorkoutId))
             ->where('weight', '>', 0)
-            ->get(['equipment', 'weight', 'reps'])
-            ->map(fn (CompletedWorkout $set) => [
-                'equipment' => $set->equipment,
-                'e1rm' => OneRepMax::estimate((float) $set->weight, (int) $set->reps),
-                'weight' => (float) $set->weight,
-                'reps' => (int) $set->reps,
-            ])
+            ->with('completedSets')
+            ->get(['id', 'equipment', 'sets', 'weight', 'reps'])
+            ->map(fn (CompletedWorkout $workout) => ['equipment' => $workout->equipment, ...($workout->bestSet() ?? [])])
+            ->filter(fn (array $best) => isset($best['e1rm']))
             ->sortByDesc('e1rm')
             ->unique('equipment')
             ->mapWithKeys(fn (array $best) => [$best['equipment'] => [
