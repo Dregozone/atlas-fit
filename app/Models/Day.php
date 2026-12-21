@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['day', 'session'])]
+#[Fillable(['programme_id', 'day', 'session'])]
 class Day extends Model
 {
     /** @use HasFactory<DayFactory> */

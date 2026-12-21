@@ -2,9 +2,13 @@
 
 use App\Models\Consumed;
 use App\Models\CompletedWorkout;
+use App\Models\Workout;
 use App\Services\AchievementProgress;
+use App\Models\MealItem;
 use App\Services\DailyIntake;
+use App\Services\FoodSuggestions;
 use App\Services\MacroTargets;
+use App\Services\OverloadSuggestions;
 use App\Services\TrainingMaxes;
 use App\Services\UserClock;
 use App\Services\UserSchedule;
@@ -97,11 +101,70 @@ new #[Title('Dashboard')] class extends Component {
         return $this->trainingMaxes->benchmarkBests();
     }
 
+    /**
+     * Progressive overload advice for today's exercises, keyed by workout id.
+     *
+     * @return array<int, array{type: string, equipment: string, based_on_id: int, last_weight: float, suggested_weight: float, sets: int, reps: int, message: string}>
+     */
+    #[Computed]
+    public function overloadSuggestions(): array
+    {
+        $suggestions = new OverloadSuggestions(auth()->user());
+
+        return collect($this->todaySchedule['primary_exercises'])
+            ->concat($this->todaySchedule['secondary_exercises'])
+            ->mapWithKeys(fn (Workout $workout) => [$workout->id => $suggestions->for($workout)])
+            ->filter()
+            ->all();
+    }
+
+    /**
+     * Applies an overload suggestion to the user's training max for the exercise.
+     */
+    public function acceptSuggestion(int $workoutId): void
+    {
+        $workout = Workout::findOrFail($workoutId);
+        $suggestion = $this->overloadSuggestions[$workout->id] ?? null;
+
+        if (! $suggestion || ! (new OverloadSuggestions(auth()->user()))->accept($workout, $this->todaySchedule['rotation'])) {
+            return;
+        }
+
+        unset($this->overloadSuggestions, $this->trainingMaxes, $this->personalBests);
+
+        $this->dispatch('celebrate', message: $suggestion['type'] === OverloadSuggestions::TYPE_DELOAD
+            ? 'Training max lowered — time to build back up.'
+            : 'Training max raised — go get it!');
+    }
+
     #[Computed]
     public function macroGoals(): array
     {
         return app(MacroTargets::class)->for(auth()->user())
             ?? ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null];
+    }
+
+    /**
+     * The three foods that best fit what is left of today's targets (none without targets).
+     */
+    #[Computed]
+    public function bestFits(): Collection
+    {
+        return app(FoodSuggestions::class)->bestFor(auth()->user());
+    }
+
+    /**
+     * Logs one serving of a suggested food to today's diary.
+     */
+    public function logSuggestion(int $mealItemId): void
+    {
+        $food = MealItem::active()->findOrFail($mealItemId);
+        $this->authorize('view', $food);
+
+        app(DailyIntake::class)->log(auth()->user(), $food, 1, $this->clock->today());
+
+        unset($this->bestFits, $this->macrosUsedToday, $this->stats);
+        $this->dispatch('celebrate', message: "{$food->name} logged — nicely fuelled!");
     }
 
     #[Computed]
@@ -162,7 +225,7 @@ new #[Title('Dashboard')] class extends Component {
                 @endif
             </flux:callout.text>
             <x-slot name="actions">
-                <flux:button :href="route('workouts')" wire:navigate variant="primary" size="sm" icon="bolt">
+                <flux:button :href="$today['is_rest_day'] ? route('workouts') : route('session')" wire:navigate variant="primary" size="sm" icon="bolt">
                     {{ $today['is_rest_day'] ? 'Log your first workout' : "Start today's session" }}
                 </flux:button>
             </x-slot>
@@ -239,6 +302,29 @@ new #[Title('Dashboard')] class extends Component {
         @endif
     </section>
 
+    @if($this->bestFits->isNotEmpty())
+        <flux:card class="!rounded-2xl" data-test="best-fits">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <flux:icon.sparkles class="size-5 text-emerald-500" aria-hidden="true" />
+                    <flux:heading size="lg" level="2">Best fits right now</flux:heading>
+                </div>
+                <flux:link :href="route('nutrition')" wire:navigate class="text-sm">All foods</flux:link>
+            </div>
+            <ul class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                @foreach($this->bestFits as $fit)
+                    <li wire:key="best-fit-{{ $fit->food->id }}" class="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium" title="{{ $fit->food->name }}">{{ $fit->food->name }}</p>
+                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">P {{ $fit->food->protein }}g · {{ $fit->food->calories }} kcal</p>
+                        </div>
+                        <flux:button wire:click="logSuggestion({{ $fit->food->id }})" variant="primary" icon="plus" class="min-h-11 shrink-0" aria-label="Log 1 serving of {{ $fit->food->name }}">Log</flux:button>
+                    </li>
+                @endforeach
+            </ul>
+        </flux:card>
+    @endif
+
     <div class="grid gap-6 lg:grid-cols-5">
 
         {{-- Today's workout --}}
@@ -271,7 +357,8 @@ new #[Title('Dashboard')] class extends Component {
                                 <p class="mb-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300">{{ $listLabel }}</p>
                                 <ol class="space-y-2">
                                     @foreach($today[$listKey] as $ex)
-                                        <li class="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
+                                        <li class="rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
+                                            <div class="flex items-center gap-3">
                                             <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" aria-hidden="true">{{ $loop->iteration }}</span>
                                             <div class="min-w-0 flex-1">
                                                 <p class="text-sm font-medium"><x-ui.exercise-name :workout="$ex" /></p>
@@ -290,6 +377,14 @@ new #[Title('Dashboard')] class extends Component {
                                                     </span>
                                                 @endif
                                             @endif
+                                            </div>
+                                            @if($suggestion = $this->overloadSuggestions[$ex->id] ?? null)
+                                                <div class="mt-2 flex items-start gap-2 rounded-lg border p-2 text-xs {{ $suggestion['type'] === 'deload' ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300' : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300' }}" data-test="overload-suggestion">
+                                                    <flux:icon :icon="$suggestion['type'] === 'deload' ? 'arrow-trending-down' : 'arrow-trending-up'" variant="micro" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                                                    <span class="min-w-0 flex-1">{{ $suggestion['message'] }}</span>
+                                                    <flux:button size="xs" wire:click="acceptSuggestion({{ $ex->id }})" class="shrink-0">{{ $suggestion['type'] === 'deload' ? 'Deload' : 'Raise my max' }}</flux:button>
+                                                </div>
+                                            @endif
                                         </li>
                                     @endforeach
                                 </ol>
@@ -297,8 +392,9 @@ new #[Title('Dashboard')] class extends Component {
                         @endif
                     @endforeach
                 </div>
-                <div class="mt-5 flex justify-end">
-                    <flux:button :href="route('workouts')" wire:navigate variant="primary" icon-trailing="arrow-right" size="sm">Start logging</flux:button>
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <flux:button :href="route('workouts')" wire:navigate variant="ghost" class="min-h-11">Log something else</flux:button>
+                    <flux:button :href="route('session')" wire:navigate variant="primary" icon="play" class="min-h-11" data-test="start-session">Start today's session</flux:button>
                 </div>
             @endif
         </flux:card>

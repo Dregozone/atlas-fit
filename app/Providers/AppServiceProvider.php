@@ -47,6 +47,7 @@ class AppServiceProvider extends ServiceProvider
     protected function configureAuthorization(): void
     {
         Gate::define('manage-schedule', fn (User $user): bool => (bool) $user->is_admin);
+        Gate::define('manage-foods', fn (User $user): bool => (bool) $user->is_admin);
     }
 
     /**

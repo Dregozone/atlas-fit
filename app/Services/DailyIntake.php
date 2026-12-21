@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\Consumed;
+use App\Models\MealItem;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -49,6 +51,58 @@ class DailyIntake
             ')
             ->groupBy('meal_items.id', 'meal_items.name')
             ->get();
+    }
+
+    /**
+     * Log servings of a food on one of the user's local days. Today's entries are stamped now; an
+     * earlier day's are stamped at midday that day, so they count on that day.
+     */
+    public function log(User $user, MealItem $mealItem, float $quantity, CarbonInterface $localDate): Consumed
+    {
+        $clock = new UserClock($user);
+        $isToday = $localDate->toDateString() === $clock->today()->toDateString();
+        $loggedAt = $isToday
+            ? now()
+            : CarbonImmutable::parse($localDate->toDateString().' 12:00:00', $clock->timezone())->utc();
+
+        $consumed = new Consumed([
+            'user_id' => $user->id,
+            'meal_item_id' => $mealItem->id,
+            'quantity' => round($quantity, 2),
+        ]);
+        $consumed->created_at = $loggedAt;
+        $consumed->updated_at = $loggedAt;
+        $consumed->save();
+
+        return $consumed;
+    }
+
+    /**
+     * The last foods the user ate, most recent first, one entry per food.
+     *
+     * @return Collection<int, MealItem>
+     */
+    public function recentFoodsFor(User $user, int $limit = 10): Collection
+    {
+        $recentIds = Consumed::query()
+            ->where('user_id', $user->id)
+            ->selectRaw('meal_item_id, MAX(created_at) AS last_eaten_at')
+            ->groupBy('meal_item_id')
+            ->orderByDesc('last_eaten_at')
+            ->pluck('meal_item_id');
+
+        $foods = MealItem::query()
+            ->whereIn('id', $recentIds)
+            ->active()
+            ->visibleTo($user)
+            ->get()
+            ->keyBy('id');
+
+        return $recentIds
+            ->map(fn ($id) => $foods->get($id))
+            ->filter()
+            ->take($limit)
+            ->values();
     }
 
     /**

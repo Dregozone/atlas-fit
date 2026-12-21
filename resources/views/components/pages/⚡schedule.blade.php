@@ -1,10 +1,9 @@
 <?php
 
-use App\Models\Rotation;
+use App\Models\Programme;
 use App\Models\UserDay;
 use App\Models\UserWorkoutSubstitution;
 use App\Models\Workout;
-use App\Models\WorkoutSession;
 use App\Services\TrainingMaxes;
 use App\Services\UserClock;
 use App\Services\UserSchedule;
@@ -27,6 +26,11 @@ new #[Title('Schedule')] class extends Component {
 
     public bool $showRestartConfirmation = false;
 
+    /** The programme the user is being asked to confirm switching to. */
+    public ?int $pendingProgrammeId = null;
+
+    public bool $showProgrammeConfirmation = false;
+
     #[Computed]
     public function schedule(): UserSchedule
     {
@@ -48,20 +52,29 @@ new #[Title('Schedule')] class extends Component {
     #[Computed]
     public function rotations()
     {
-        return Rotation::orderBy('week')->get();
+        return $this->schedule->rotations()->values();
     }
 
     #[Computed]
     public function sessions()
     {
-        return WorkoutSession::orderBy('session')->get()->keyBy('session');
+        return $this->schedule->sessions();
+    }
+
+    /**
+     * Every programme, the default first, for the user to choose between.
+     */
+    #[Computed]
+    public function programmes()
+    {
+        return Programme::orderByDesc('is_default')->orderBy('days_per_week')->orderBy('name')->get();
     }
 
     #[Computed]
     public function workoutsBySession(): array
     {
         $indexed = [];
-        foreach (Workout::inProgramme()->orderBy('exercise_no')->get() as $workout) {
+        foreach (Workout::where('programme_id', $this->schedule->programme()->id)->inProgramme()->orderBy('exercise_no')->get() as $workout) {
             $indexed[$workout->session][] = $workout;
         }
 
@@ -116,7 +129,7 @@ new #[Title('Schedule')] class extends Component {
      */
     public function toggleExercise(int $workoutId): void
     {
-        $workout = Workout::inProgramme()->findOrFail($workoutId);
+        $workout = $this->programmeWorkout($workoutId);
 
         auth()->user()->excludedWorkouts()->toggle($workout->id);
         auth()->user()->workoutSubstitutions()->where('workout_id', $workout->id)->delete();
@@ -129,7 +142,7 @@ new #[Title('Schedule')] class extends Component {
      */
     public function swapExercise(int $workoutId, int $substituteWorkoutId): void
     {
-        $workout = Workout::inProgramme()->findOrFail($workoutId);
+        $workout = $this->programmeWorkout($workoutId);
         $substitute = $this->schedule->swapOptionsFor($workout)->firstWhere('id', $substituteWorkoutId);
 
         if (! $substitute) {
@@ -156,6 +169,49 @@ new #[Title('Schedule')] class extends Component {
         auth()->user()->excludedWorkouts()->detach($workoutId);
 
         unset($this->schedule);
+    }
+
+    /**
+     * One of the exercises in the user's own programme; anything else is not found.
+     */
+    private function programmeWorkout(int $workoutId): Workout
+    {
+        $workout = Workout::findOrFail($workoutId);
+
+        abort_unless($this->schedule->isInProgramme($workout), 404);
+
+        return $workout;
+    }
+
+    public function confirmProgrammeSwitch(int $programmeId): void
+    {
+        $this->pendingProgrammeId = Programme::findOrFail($programmeId)->id;
+        $this->showProgrammeConfirmation = true;
+    }
+
+    /**
+     * Moves the user onto another programme: their day and exercise changes are cleared (they belong
+     * to the old programme) and the rotation starts again from week 1 this week.
+     */
+    public function switchProgramme(): void
+    {
+        $programme = Programme::findOrFail($this->pendingProgrammeId);
+        $user = auth()->user();
+
+        $user->excludedWorkouts()->detach();
+        $user->workoutSubstitutions()->delete();
+        $user->scheduleDays()->delete();
+        $user->update([
+            'programme_id' => $programme->is_default ? null : $programme->id,
+            'programme_started_on' => $this->clock->today()->toDateString(),
+        ]);
+
+        $this->pendingProgrammeId = null;
+        $this->showProgrammeConfirmation = false;
+        $this->isEditing = false;
+        unset($this->schedule, $this->sessions, $this->rotations, $this->workoutsBySession);
+
+        $this->dispatch('celebrate', message: "You're on {$programme->name} — this is week 1.", big: true);
     }
 
     /**
@@ -207,7 +263,7 @@ new #[Title('Schedule')] class extends Component {
         ];
     @endphp
 
-    <x-ui.page-header icon="calendar-days" eyebrow="Plan" title="Programme Schedule" subtitle="3-week rotating programme. Each week has a different intensity.">
+    <x-ui.page-header icon="calendar-days" eyebrow="Plan" title="Programme Schedule" :subtitle="$this->schedule->programme()->name.': a 3-week rotating programme. Each week has a different intensity.'">
         <x-slot:actions>
             <flux:button variant="ghost" icon="arrow-path" wire:click="$set('showRestartConfirmation', true)">Restart from week 1</flux:button>
             @if($this->schedule->hasCustomisations())
@@ -227,6 +283,39 @@ new #[Title('Schedule')] class extends Component {
             <flux:callout.text>Choose the session (or a rest day) for each day, and switch off exercises you can't do, for example ones that need gym equipment when you train at home. When you switch one off you can swap in another exercise for the same muscle group. Changes save straight away and only affect you. They show on your dashboard too.</flux:callout.text>
         </flux:callout>
     @endif
+
+    {{-- Programmes --}}
+    <section aria-labelledby="programmes-heading" data-test="programmes">
+        <div class="mb-3 flex items-baseline justify-between gap-3">
+            <h2 id="programmes-heading" class="text-lg font-semibold">Programmes</h2>
+            <flux:text class="text-sm">You're on <strong>{{ $this->schedule->programme()->name }}</strong></flux:text>
+        </div>
+        <div class="grid gap-4 md:grid-cols-3">
+            @foreach($this->programmes as $programme)
+                @php $isCurrentProgramme = $programme->id === $this->schedule->programme()->id; @endphp
+                <div wire:key="programme-{{ $programme->id }}" @class([
+                    'flex flex-col gap-3 rounded-2xl border p-5',
+                    'border-emerald-400 bg-emerald-50 dark:border-emerald-500/50 dark:bg-emerald-500/10' => $isCurrentProgramme,
+                    'border-zinc-200 bg-white/70 dark:border-white/10 dark:bg-white/5' => ! $isCurrentProgramme,
+                ])>
+                    <div class="flex items-start justify-between gap-2">
+                        <p class="text-lg font-bold">{{ $programme->name }}</p>
+                        @if($isCurrentProgramme)
+                            <flux:badge color="emerald" size="sm" icon="check" class="shrink-0">Current</flux:badge>
+                        @endif
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <flux:badge size="sm" color="zinc">{{ $programme->level }}</flux:badge>
+                        <flux:badge size="sm" color="zinc" icon="calendar-days">{{ $programme->days_per_week }} days a week</flux:badge>
+                    </div>
+                    <flux:text class="flex-1 text-sm">{{ $programme->description }}</flux:text>
+                    @unless($isCurrentProgramme)
+                        <flux:button wire:click="confirmProgrammeSwitch({{ $programme->id }})" icon="arrows-right-left" class="min-h-11 self-start">Switch</flux:button>
+                    @endunless
+                </div>
+            @endforeach
+        </div>
+    </section>
 
     {{-- 3-Week Rotation Overview --}}
     <section aria-labelledby="rotation-heading">
@@ -260,7 +349,7 @@ new #[Title('Schedule')] class extends Component {
     {{-- Weekly Day Breakdown --}}
     <flux:card class="!rounded-2xl">
         <flux:heading size="lg" level="2" class="mb-4">{{ $this->schedule->hasCustomisations() ? 'Your Weekly Day Plan' : 'Weekly Day Plan' }}</flux:heading>
-        <ol class="-mx-2 flex snap-x gap-3 overflow-x-auto px-2 pb-2 lg:grid lg:grid-cols-7 lg:overflow-visible">
+        <ol class="relative -mx-2 flex snap-x gap-3 overflow-x-auto px-2 pb-2 lg:grid lg:grid-cols-7 lg:overflow-visible">
             @foreach(\App\Services\UserSchedule::WEEKDAYS as $dayName)
                 @php
                     $sessionKey = $this->schedule->sessionKeyFor($dayName) ?? '';
@@ -397,6 +486,30 @@ new #[Title('Schedule')] class extends Component {
             </flux:card>
         @endforeach
     </div>
+
+    @php $pendingProgramme = $pendingProgrammeId ? $this->programmes->firstWhere('id', $pendingProgrammeId) : null; @endphp
+    <flux:modal wire:model="showProgrammeConfirmation" class="w-full max-w-md">
+        @if($pendingProgramme)
+            <div class="space-y-5">
+                <div>
+                    <flux:heading size="lg">Switch to {{ $pendingProgramme->name }}?</flux:heading>
+                    <flux:text class="mt-2">
+                        Your schedule becomes {{ $pendingProgramme->name }} ({{ $pendingProgramme->days_per_week }} days a week), starting at week 1 this week.
+                        @if($this->schedule->hasCustomisations())
+                            Your day and exercise changes are cleared, because they belong to your current programme.
+                        @endif
+                        Your logged workouts and training maxes are kept.
+                    </flux:text>
+                </div>
+                <div class="flex gap-2">
+                    <flux:modal.close>
+                        <flux:button variant="ghost" class="flex-1">Cancel</flux:button>
+                    </flux:modal.close>
+                    <flux:button variant="primary" icon="arrows-right-left" class="flex-1" wire:click="switchProgramme">Switch</flux:button>
+                </div>
+            </div>
+        @endif
+    </flux:modal>
 
     <flux:modal wire:model="showRestartConfirmation" class="w-full max-w-md">
         <div class="space-y-5">

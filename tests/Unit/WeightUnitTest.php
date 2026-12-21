@@ -33,3 +33,8 @@ test('plate buttons match the unit', function () {
     expect((new WeightUnit(WeightUnit::KG))->plates())->toBe([1.25, 2.5, 5, 10, 20])
         ->and((new WeightUnit(WeightUnit::LBS))->plates())->toBe([5, 10, 25, 45]);
 });
+
+test('whole-number formatting keeps the zeros of round numbers', function () {
+    expect((new WeightUnit(WeightUnit::LBS))->format(200, 0))->toBe('200 lbs')
+        ->and((new WeightUnit(WeightUnit::LBS))->format(1050, 0))->toBe('1,050 lbs');
+});

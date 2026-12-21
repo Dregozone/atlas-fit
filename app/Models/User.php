@@ -8,6 +8,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -17,7 +18,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'sex', 'height_cm', 'birth_date', 'activity_level', 'rest_day_targets', 'weight_unit', 'timezone', 'programme_started_on', 'onboarded_at', 'is_admin'])]
+#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'sex', 'height_cm', 'birth_date', 'activity_level', 'rest_day_targets', 'programme_id', 'weight_unit', 'timezone', 'programme_started_on', 'onboarded_at', 'is_admin'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -94,6 +95,30 @@ class User extends Authenticatable
         return $this->hasMany(Consumed::class);
     }
 
+    /**
+     * Foods the user has starred to keep at the top of the catalogue.
+     */
+    public function favouriteMealItems(): BelongsToMany
+    {
+        return $this->belongsToMany(MealItem::class, 'favourite_meal_items')->withTimestamps();
+    }
+
+    /**
+     * Meals the user has saved to log again in one tap.
+     */
+    public function savedMeals(): HasMany
+    {
+        return $this->hasMany(SavedMeal::class);
+    }
+
+    /**
+     * Foods the user added for themselves.
+     */
+    public function mealItems(): HasMany
+    {
+        return $this->hasMany(MealItem::class);
+    }
+
     public function bodyWeights()
     {
         return $this->hasMany(BodyWeight::class);
@@ -126,6 +151,14 @@ class User extends Authenticatable
     public function workoutSubstitutions(): HasMany
     {
         return $this->hasMany(UserWorkoutSubstitution::class);
+    }
+
+    /**
+     * The programme the user has chosen; null means the default programme.
+     */
+    public function programme(): BelongsTo
+    {
+        return $this->belongsTo(Programme::class);
     }
 
     /**
