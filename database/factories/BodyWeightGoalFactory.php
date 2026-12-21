@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\BodyWeightGoal;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -18,7 +19,11 @@ class BodyWeightGoalFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'user_id' => User::factory(),
+            'start_weight' => 200,
+            'end_goal_weight' => 170,
+            'milestone_goal_weight' => 190,
+            'milestone_date' => now()->addMonths(3)->toDateString(),
         ];
     }
 }

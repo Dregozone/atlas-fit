@@ -3,6 +3,7 @@
 namespace App\Livewire\Settings;
 
 use App\Concerns\ProfileValidationRules;
+use App\Services\MacroCalculator;
 use App\Services\UserClock;
 use App\Services\WeightUnit;
 use DateTimeZone;
@@ -34,6 +35,17 @@ class Profile extends Component
 
     public string $weightUnit = WeightUnit::LBS;
 
+    /** Optional detailed profile: with all four filled in, targets use the TDEE formula. */
+    public string $sex = '';
+
+    public ?int $heightCm = null;
+
+    public string $birthDate = '';
+
+    public string $activityLevel = '';
+
+    public bool $restDayTargets = true;
+
     public string $timezone = UserClock::DEFAULT_TIMEZONE;
 
     /**
@@ -49,6 +61,11 @@ class Profile extends Component
         $this->weightUnit = $user->weightUnit()->unit;
         $this->bodyWeightLbs = $user->body_weight_lbs ? $user->weightUnit()->fromLbs($user->body_weight_lbs) : null;
         $this->timezone = $user->timezone ?? UserClock::DEFAULT_TIMEZONE;
+        $this->sex = $user->sex ?? '';
+        $this->heightCm = $user->height_cm;
+        $this->birthDate = $user->birth_date?->toDateString() ?? '';
+        $this->activityLevel = $user->activity_level ?? '';
+        $this->restDayTargets = $user->rest_day_targets ?? true;
     }
 
     /**
@@ -81,6 +98,11 @@ class Profile extends Component
                 'weightUnit' => ['required', Rule::in(WeightUnit::UNITS)],
                 'bodyWeightLbs' => ['nullable', 'numeric', 'min:'.$this->unit()->fromLbs(50), 'max:'.$this->unit()->fromLbs(1000)],
                 'timezone' => ['required', 'string', Rule::in(DateTimeZone::listIdentifiers())],
+                'sex' => ['nullable', Rule::in(MacroCalculator::SEXES)],
+                'heightCm' => ['nullable', 'integer', 'min:100', 'max:250'],
+                'birthDate' => ['nullable', 'date', 'before:-13 years', 'after:1900-01-01'],
+                'activityLevel' => ['nullable', Rule::in(array_keys(MacroCalculator::ACTIVITY_FACTORS))],
+                'restDayTargets' => ['boolean'],
             ]
         ));
 
@@ -94,6 +116,11 @@ class Profile extends Component
             'weight_unit' => $unit->unit,
             'body_weight_lbs' => isset($validated['bodyWeightLbs']) ? $unit->toLbs((float) $validated['bodyWeightLbs']) : null,
             'timezone' => $validated['timezone'],
+            'sex' => $validated['sex'] ?: null,
+            'height_cm' => $validated['heightCm'] ?? null,
+            'birth_date' => $validated['birthDate'] ?: null,
+            'activity_level' => $validated['activityLevel'] ?: null,
+            'rest_day_targets' => $validated['restDayTargets'],
         ]);
 
         if ($user->isDirty('email')) {

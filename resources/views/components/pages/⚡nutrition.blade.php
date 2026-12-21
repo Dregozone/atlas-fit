@@ -4,6 +4,7 @@ use App\Models\MealItem;
 use App\Models\SavedMeal;
 use App\Services\DailyIntake;
 use App\Services\FoodSuggestions;
+use App\Services\HealthGuardrails;
 use App\Services\MacroTargets;
 use App\Services\UserClock;
 use Carbon\CarbonImmutable;
@@ -63,10 +64,21 @@ new #[Title('Nutrition')] class extends Component {
         $targets = app(MacroTargets::class)->for($user);
 
         if (! $targets) {
-            return ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null, 'goal' => null, 'weight_lbs' => null, 'weight_source' => null];
+            return ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null, 'goal' => null, 'weight_lbs' => null, 'weight_source' => null, 'method' => null, 'tdee' => null, 'goal_adjustment_percent' => null, 'is_rest_day' => false];
         }
 
         return [...$targets, 'goal' => $user->fitness_goal];
+    }
+
+    /**
+     * Warnings about an unsafe calorie target or weight-loss pace.
+     *
+     * @return array<string, string>
+     */
+    #[Computed]
+    public function healthWarnings(): array
+    {
+        return app(HealthGuardrails::class)->warningsFor(auth()->user());
     }
 
     private function today(): CarbonImmutable
@@ -527,7 +539,12 @@ new #[Title('Nutrition')] class extends Component {
     @if($goals['calories'])
         <flux:card class="!rounded-2xl">
             <div class="mb-5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                <flux:heading size="lg" level="2">Daily Targets — {{ $goals['goal'] }}</flux:heading>
+                <div class="flex flex-wrap items-center gap-2">
+                    <flux:heading size="lg" level="2">Daily Targets — {{ $goals['goal'] }}</flux:heading>
+                    @if($goals['is_rest_day'])
+                        <flux:badge size="sm" color="sky" icon="moon">Rest-day targets</flux:badge>
+                    @endif
+                </div>
                 <flux:text class="text-sm">
                     Based on {{ rtrim(rtrim(number_format($goals['weight_lbs'], 1), '0'), '.') }} lbs
                     ({{ match ($goals['weight_source']) {
@@ -538,6 +555,14 @@ new #[Title('Nutrition')] class extends Component {
                     · <flux:link :href="route('weight')" wire:navigate>Weight</flux:link>
                 </flux:text>
             </div>
+            <flux:text class="-mt-3 mb-5 text-sm" data-test="targets-explanation">
+                @if($goals['method'] === \App\Services\MacroTargets::METHOD_TDEE)
+                    Based on your profile: TDEE {{ number_format($goals['tdee']) }} kcal{{ $goals['goal_adjustment_percent'] ? ' '.($goals['goal_adjustment_percent'] > 0 ? '+' : '−').' '.abs($goals['goal_adjustment_percent']).'%' : '' }}{{ $goals['is_rest_day'] ? ', with 15% fewer carbs on rest days' : '' }}.
+                @else
+                    Based on body weight alone{{ $goals['is_rest_day'] ? ', with 15% fewer carbs on rest days' : '' }}.
+                    <flux:link :href="route('profile.edit').'#detailed-profile'" wire:navigate>Complete your profile</flux:link> (sex, height, age and activity) for targets based on your energy needs.
+                @endif
+            </flux:text>
             <div class="grid grid-cols-2 gap-6 sm:grid-cols-4">
                 @foreach($macroMeta as $key => $meta)
                     @php
@@ -564,6 +589,12 @@ new #[Title('Nutrition')] class extends Component {
             </flux:callout.text>
         </flux:callout>
     @endif
+
+    @foreach($this->healthWarnings as $kind => $warning)
+        <flux:callout icon="exclamation-triangle" color="amber" wire:key="warning-{{ $kind }}" data-test="health-warning">
+            <flux:callout.text>{{ $warning }}</flux:callout.text>
+        </flux:callout>
+    @endforeach
 
     {{-- Best fits right now --}}
     @if($this->suggestions->isNotEmpty())
@@ -907,4 +938,6 @@ new #[Title('Nutrition')] class extends Component {
             </div>
         </form>
     </flux:modal>
+
+    <x-ui.medical-disclaimer />
 </div>

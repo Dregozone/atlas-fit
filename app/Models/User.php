@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'programme_id', 'weight_unit', 'timezone', 'programme_started_on', 'onboarded_at', 'is_admin'])]
+#[Fillable(['name', 'username', 'email', 'password', 'body_weight_lbs', 'fitness_goal', 'sex', 'height_cm', 'birth_date', 'activity_level', 'rest_day_targets', 'programme_id', 'weight_unit', 'timezone', 'programme_started_on', 'onboarded_at', 'is_admin'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -49,6 +49,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_active_at' => 'datetime',
             'programme_started_on' => 'date',
+            'birth_date' => 'date',
+            'height_cm' => 'integer',
+            'rest_day_targets' => 'boolean',
             'onboarded_at' => 'datetime',
             'password' => 'hashed',
         ];
