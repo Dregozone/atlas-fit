@@ -4,7 +4,9 @@ use App\Models\Consumed;
 use App\Models\CompletedWorkout;
 use App\Models\Workout;
 use App\Services\AchievementProgress;
+use App\Models\MealItem;
 use App\Services\DailyIntake;
+use App\Services\FoodSuggestions;
 use App\Services\MacroTargets;
 use App\Services\OverloadSuggestions;
 use App\Services\TrainingMaxes;
@@ -142,6 +144,29 @@ new #[Title('Dashboard')] class extends Component {
             ?? ['carbs' => null, 'protein' => null, 'fat' => null, 'calories' => null];
     }
 
+    /**
+     * The three foods that best fit what is left of today's targets (none without targets).
+     */
+    #[Computed]
+    public function bestFits(): Collection
+    {
+        return app(FoodSuggestions::class)->bestFor(auth()->user());
+    }
+
+    /**
+     * Logs one serving of a suggested food to today's diary.
+     */
+    public function logSuggestion(int $mealItemId): void
+    {
+        $food = MealItem::active()->findOrFail($mealItemId);
+        $this->authorize('view', $food);
+
+        app(DailyIntake::class)->log(auth()->user(), $food, 1, $this->clock->today());
+
+        unset($this->bestFits, $this->macrosUsedToday, $this->stats);
+        $this->dispatch('celebrate', message: "{$food->name} logged — nicely fuelled!");
+    }
+
     #[Computed]
     public function macrosUsedToday(): object
     {
@@ -200,7 +225,7 @@ new #[Title('Dashboard')] class extends Component {
                 @endif
             </flux:callout.text>
             <x-slot name="actions">
-                <flux:button :href="route('workouts')" wire:navigate variant="primary" size="sm" icon="bolt">
+                <flux:button :href="$today['is_rest_day'] ? route('workouts') : route('session')" wire:navigate variant="primary" size="sm" icon="bolt">
                     {{ $today['is_rest_day'] ? 'Log your first workout' : "Start today's session" }}
                 </flux:button>
             </x-slot>
@@ -277,6 +302,29 @@ new #[Title('Dashboard')] class extends Component {
         @endif
     </section>
 
+    @if($this->bestFits->isNotEmpty())
+        <flux:card class="!rounded-2xl" data-test="best-fits">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <flux:icon.sparkles class="size-5 text-emerald-500" aria-hidden="true" />
+                    <flux:heading size="lg" level="2">Best fits right now</flux:heading>
+                </div>
+                <flux:link :href="route('nutrition')" wire:navigate class="text-sm">All foods</flux:link>
+            </div>
+            <ul class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                @foreach($this->bestFits as $fit)
+                    <li wire:key="best-fit-{{ $fit->food->id }}" class="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-white/5">
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium" title="{{ $fit->food->name }}">{{ $fit->food->name }}</p>
+                            <p class="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">P {{ $fit->food->protein }}g · {{ $fit->food->calories }} kcal</p>
+                        </div>
+                        <flux:button wire:click="logSuggestion({{ $fit->food->id }})" variant="primary" icon="plus" class="min-h-11 shrink-0" aria-label="Log 1 serving of {{ $fit->food->name }}">Log</flux:button>
+                    </li>
+                @endforeach
+            </ul>
+        </flux:card>
+    @endif
+
     <div class="grid gap-6 lg:grid-cols-5">
 
         {{-- Today's workout --}}
@@ -344,8 +392,9 @@ new #[Title('Dashboard')] class extends Component {
                         @endif
                     @endforeach
                 </div>
-                <div class="mt-5 flex justify-end">
-                    <flux:button :href="route('workouts')" wire:navigate variant="primary" icon-trailing="arrow-right" size="sm">Start logging</flux:button>
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <flux:button :href="route('workouts')" wire:navigate variant="ghost" class="min-h-11">Log something else</flux:button>
+                    <flux:button :href="route('session')" wire:navigate variant="primary" icon="play" class="min-h-11" data-test="start-session">Start today's session</flux:button>
                 </div>
             @endif
         </flux:card>

@@ -11,6 +11,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('workouts', 'pages.workouts')->name('workouts');
     Route::livewire('workouts/history', 'pages.workout-history')->name('workouts.history');
     Route::livewire('progress', 'pages.progress')->name('progress');
+    Route::livewire('session', 'pages.session')->name('session');
     Route::livewire('nutrition', 'pages.nutrition')->name('nutrition');
     Route::livewire('weight', 'pages.weight-tracking')->name('weight');
     Route::livewire('weight/goals', 'pages.body-weight-goals')->name('weight.goals');

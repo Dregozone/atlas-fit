@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Day;
+use App\Models\Programme;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -18,7 +19,9 @@ class DayFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'programme_id' => Programme::factory(),
+            'day' => 'Monday',
+            'session' => null,
         ];
     }
 }

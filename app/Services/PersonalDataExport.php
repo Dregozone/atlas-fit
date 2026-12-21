@@ -70,6 +70,27 @@ class PersonalDataExport
                         'consumeds.updated_at',
                     )
             ),
+            'my_foods' => $this->rows(
+                DB::table('meal_items')
+                    ->where('user_id', $user->id)
+                    ->orderBy('id')
+                    ->select('id', 'name', 'carbs', 'protein', 'fat', 'calories', 'is_active', 'created_at', 'updated_at')
+            ),
+            'favourite_foods' => $this->rows(
+                DB::table('favourite_meal_items')
+                    ->join('meal_items', 'meal_items.id', '=', 'favourite_meal_items.meal_item_id')
+                    ->where('favourite_meal_items.user_id', $user->id)
+                    ->orderBy('favourite_meal_items.created_at')
+                    ->select('meal_items.name as food', 'favourite_meal_items.created_at')
+            ),
+            'saved_meals' => $this->rows(
+                DB::table('saved_meals')
+                    ->join('saved_meal_items', 'saved_meal_items.saved_meal_id', '=', 'saved_meals.id')
+                    ->join('meal_items', 'meal_items.id', '=', 'saved_meal_items.meal_item_id')
+                    ->where('saved_meals.user_id', $user->id)
+                    ->orderBy('saved_meals.id')
+                    ->select('saved_meals.id as meal_id', 'saved_meals.name as meal', 'meal_items.name as food', 'saved_meal_items.quantity', 'saved_meals.created_at')
+            ),
             'weigh_ins' => $this->rows(
                 DB::table('body_weights')
                     ->where('user_id', $user->id)

@@ -111,10 +111,10 @@ test('quick add uses the selected quantity', function () {
         ->firstWhere('meal_item_id', $item->id);
 
     expect($consumed)->not->toBeNull();
-    expect($consumed->quantity)->toBe(4);
+    expect($consumed->quantity)->toBe(4.0);
 });
 
-test('quick add quantity is clamped between 1 and 10', function () {
+test('quick add quantity is clamped between a quarter serving and 10', function () {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -144,7 +144,7 @@ test('quick add quantity is clamped between 1 and 10', function () {
         ->pluck('quantity')
         ->all();
 
-    expect($quantities)->toBe([10, 1]);
+    expect($quantities)->toBe([10.0, 0.25]);
 });
 
 test('quick adding a food item celebrates', function () {
