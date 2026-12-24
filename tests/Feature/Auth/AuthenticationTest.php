@@ -65,3 +65,23 @@ test('users can logout', function () {
 
     $this->assertGuest();
 });
+
+test('failed logins are throttled by account, not by the spelling of the email', function () {
+    $user = User::factory()->create(['email' => 'first@example.com']);
+
+    foreach (range(1, 5) as $attempt) {
+        $this->post(route('login.store'), [
+            'email' => 'first@example.com',
+            'password' => 'wrong-password',
+        ])->assertRedirect();
+    }
+
+    // SQLite has no accent-insensitive collation, so a new address stands in for a second
+    // spelling that the production database would match to the same account.
+    $user->update(['email' => 'second@example.com']);
+
+    $this->post(route('login.store'), [
+        'email' => 'second@example.com',
+        'password' => 'wrong-password',
+    ])->assertTooManyRequests();
+});
