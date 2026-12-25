@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Achievement;
 use App\Models\BodyWeight;
 use App\Models\BodyWeightGoal;
-use App\Models\CompletedWorkout;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -28,13 +27,7 @@ class AchievementProgress
      */
     public function for(User $user): Collection
     {
-        $clock = new UserClock($user);
-        $trainingDays = CompletedWorkout::where('user_id', $user->id)
-            ->where('is_deleted', false)
-            ->pluck('created_at')
-            ->map(fn ($createdAt) => $clock->local($createdAt)->startOfDay())
-            ->unique(fn (CarbonImmutable $day) => $day->toDateString())
-            ->values();
+        $trainingDays = app(TrainingStreak::class)->trainingDays($user);
 
         $facts = [
             'max_weights' => app(PersonalBests::class)->maxWeights($user),
