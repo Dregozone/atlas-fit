@@ -10,6 +10,7 @@ use App\Services\FoodSuggestions;
 use App\Services\MacroTargets;
 use App\Services\OverloadSuggestions;
 use App\Services\TrainingMaxes;
+use App\Services\TrainingStreak;
 use App\Services\UserClock;
 use App\Services\UserSchedule;
 use Carbon\CarbonInterface;
@@ -182,6 +183,17 @@ new #[Title('Dashboard')] class extends Component {
         return app(AchievementProgress::class)->for(auth()->user());
     }
 
+    /**
+     * The user's streak of training weeks and their progress this week.
+     *
+     * @return array{weeks: int, completed: int, planned: int, required: int}
+     */
+    #[Computed]
+    public function trainingStreak(): array
+    {
+        return app(TrainingStreak::class)->for(auth()->user());
+    }
+
     #[Computed]
     public function stats(): array
     {
@@ -289,6 +301,35 @@ new #[Title('Dashboard')] class extends Component {
             @endif
         </div>
     </section>
+
+    {{-- Training streak --}}
+    @php
+        $streak = $this->trainingStreak;
+        $sessionsNeeded = max(0, $streak['required'] - $streak['completed']);
+        $weekTarget = max($streak['planned'], $streak['required']);
+    @endphp
+    <flux:card class="flex items-center gap-5 !rounded-2xl" data-test="training-streak">
+        <x-ui.ring :percent="($streak['completed'] / $weekTarget) * 100" :size="76" :stroke="8" color="text-amber-500" label="Sessions completed this week">
+            <flux:icon.fire variant="solid" class="size-7 {{ $streak['weeks'] > 0 ? 'text-amber-500' : 'text-zinc-400' }}" aria-hidden="true" />
+        </x-ui.ring>
+        <div class="min-w-0">
+            <flux:heading size="lg" level="2">{{ $streak['weeks'] > 0 ? $streak['weeks'].'-week training streak' : 'Start a training streak' }}</flux:heading>
+            <p class="text-sm font-medium tabular-nums">
+                @if($streak['completed'] > $weekTarget)
+                    {{ $streak['completed'] }} sessions this week
+                @else
+                    {{ $streak['completed'] }} of {{ $weekTarget }} {{ Str::plural('session', $weekTarget) }} this week
+                @endif
+            </p>
+            <p class="text-sm text-zinc-600 dark:text-zinc-400">
+                @if($sessionsNeeded === 0)
+                    This week counts towards your streak. Nice work!
+                @else
+                    {{ $sessionsNeeded }} more {{ Str::plural('session', $sessionsNeeded) }} this week to {{ $streak['weeks'] > 0 ? 'keep your streak going' : 'start your streak' }}.
+                @endif
+            </p>
+        </div>
+    </flux:card>
 
     {{-- Stats --}}
     <section class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Your stats">
